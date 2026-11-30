@@ -336,8 +336,15 @@ def test_latest_results_is_the_newest_run_after_a_case_left_the_set(tmp_path: Pa
 
 @pytest.mark.parametrize(
     ("selection", "is_partial"),
-    [(["--ids", "D01"], True), (["--cases", "1"], True), ([], False)],
-    ids=["ids", "cases", "whole set"],
+    [
+        (["--ids", "D01"], True),
+        (["--cases", "1"], True),
+        (["--cases", str(len(CASES) - 1)], True),
+        (["--cases", str(len(CASES))], False),
+        (["--ids", ",".join(BY_ID)], False),
+        ([], False),
+    ],
+    ids=["ids", "cases", "all but one", "every case", "every id", "whole set"],
 )
 def test_cli_records_whether_the_run_is_partial(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, selection: list[str], is_partial: bool

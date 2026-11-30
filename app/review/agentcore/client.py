@@ -24,11 +24,11 @@ RUNTIME_CLIENT_CONFIG = Config(
 )
 
 
-class RuntimeInvocationError(BedrockRunError):
-    """The runtime gave no usable answer; the tokens it spent are unknown"""
+class RuntimeInvocationError(Exception):
+    """The runtime gave no usable answer. The tokens it spent are unknown"""
 
     def __init__(self) -> None:
-        super().__init__(TokenUsage(), "invoking the agent runtime failed")
+        super().__init__("invoking the agent runtime failed")
 
 
 class RuntimeReviewFailedError(BedrockRunError):

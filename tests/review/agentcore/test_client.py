@@ -136,27 +136,27 @@ async def test_an_error_raises_with_the_tokens_the_runtime_spent() -> None:
         "InternalServerException",
     ],
 )
-async def test_a_failed_call_raises_with_no_tokens(error_code: str) -> None:
+async def test_a_failed_call_raises_without_token_usage(error_code: str) -> None:
     call = RuntimeCall(error_code=error_code)
 
     with pytest.raises(RuntimeInvocationError) as raised:
         await call.agent.review(claim_for_case("D01"))
 
-    assert raised.value.usage == TokenUsage()
+    assert not isinstance(raised.value, BedrockRunError)
     assert error_code in str(raised.value.__cause__)
 
 
 @pytest.mark.parametrize(
     "body", [b"not json", b'{"outcome": "maybe"}', b'{"outcome": "proposal"}'], ids=str
 )
-async def test_an_unparseable_body_raises_with_no_tokens(body: bytes) -> None:
+async def test_an_unparseable_body_raises_without_token_usage(body: bytes) -> None:
     with pytest.raises(RuntimeInvocationError) as raised:
         await RuntimeCall(body).agent.review(claim_for_case("D01"))
 
-    assert raised.value.usage == TokenUsage()
+    assert not isinstance(raised.value, BedrockRunError)
 
 
-async def test_a_timeout_raises_with_no_tokens() -> None:
+async def test_a_timeout_raises_without_token_usage() -> None:
     class TimingOutClient:
         def invoke_agent_runtime(self, **_: Any) -> Any:
             raise ReadTimeoutError(endpoint_url="https://bedrock-agentcore")
@@ -167,7 +167,7 @@ async def test_a_timeout_raises_with_no_tokens() -> None:
     with pytest.raises(RuntimeInvocationError) as raised:
         await agent.review(claim_for_case("D01"))
 
-    assert raised.value.usage == TokenUsage()
+    assert not isinstance(raised.value, BedrockRunError)
 
 
 async def test_a_failing_history_lookup_is_not_sent_to_the_runtime() -> None:

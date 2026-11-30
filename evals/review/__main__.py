@@ -114,7 +114,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 args.set,
                 agent_placement,
                 args.prompt_cache,
-                is_partial=bool(args.ids or args.cases),
+                is_partial=len(selected_cases) < len(cases),
             )
         )
         REPORTS_DIR.mkdir(exist_ok=True)
