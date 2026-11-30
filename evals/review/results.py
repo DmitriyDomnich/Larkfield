@@ -31,6 +31,7 @@ class RunResults(BaseModel):
     case_set: CaseSetName = "dev"
     agent_placement: AgentPlacement = "in-process"
     prompt_cache: bool = True
+    is_partial: bool = False  # --ids or --cases
     cases: list[CaseResult]
 
 
@@ -46,10 +47,10 @@ def latest_results(case_set: CaseSetName, reports_dir: Path = REPORTS_DIR) -> Pa
     """The set's in-process run that started last, whatever its file is called (e.g.
     review-baseline.json); AgentCore runs, rechecks of some cases and runs without prompt caching
     are compared against it, not with it"""
-    size_and_start: dict[Path, tuple[int, datetime]] = {}
+    started: dict[Path, datetime] = {}
     for path in reports_dir.glob("review-*.json"):
         run = load_results(path)
-        if run.case_set == case_set and run.agent_placement == "in-process" and run.prompt_cache:
-            # a recheck has fewer cases; not compared with the cases file, which grows over time
-            size_and_start[path] = (len(run.cases), run.started_at)
-    return max(size_and_start, key=size_and_start.__getitem__, default=None)
+        is_default_setup = run.agent_placement == "in-process" and run.prompt_cache
+        if run.case_set == case_set and is_default_setup and not run.is_partial:
+            started[path] = run.started_at
+    return max(started, key=started.__getitem__, default=None)

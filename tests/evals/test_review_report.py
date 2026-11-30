@@ -158,19 +158,24 @@ def test_a_claim_that_failed_before_reading_the_cache_adds_nothing_to_cold() -> 
     assert "| cost per claim, cold | $0.021285 |" in section
 
 
-def test_a_claim_that_wrote_the_cache_twice_does_not_raise_the_prefix_size() -> None:
+def test_cold_is_unknown_when_the_first_claim_wrote_the_prefix_twice() -> None:
     section = cost_section(
-        priced_run(
-            TokenUsage(10_000, 0, 4_000, 2_000),
-            TokenUsage(10_000, 0, 2_000, 4_000),
-            TokenUsage(10_000, 0, 6_000, 0),
-        )
+        priced_run(TokenUsage(10_000, 0, 0, 4_000), TokenUsage(10_000, 0, 6_000, 0))
     )
 
-    # (30,000 x 3.30 + 6,000 x 4.125 + 12,000 x 0.33) / 1M / 3 claims
+    # (20,000 x 3.30 + 4,000 x 4.125 + 6,000 x 0.33) / 1M / 2 claims
+    assert "| cost per claim, measured | $0.042240 |" in section
+    assert "| cost per claim, cold | n/a |" in section
+
+
+def test_cold_is_unknown_when_a_later_claim_wrote_too() -> None:
+    """its first call may have read the cache and a later one written it, in another region"""
+    section = cost_section(
+        priced_run(TokenUsage(10_000, 0, 4_000, 2_000), TokenUsage(10_000, 0, 4_000, 2_000))
+    )
+
     assert "| cost per claim, measured | $0.042570 |" in section
-    # + 1 claim that read the 2,000-token prefix x (4.125 - 0.33) / 1M / 3 claims
-    assert "| cost per claim, cold | $0.045100 |" in section
+    assert "| cost per claim, cold | n/a |" in section
 
 
 def test_cold_is_unknown_when_no_call_wrote_the_cache() -> None:
@@ -199,7 +204,13 @@ def test_a_run_with_usage_for_only_some_cases_has_no_cost() -> None:
         result("D02", None, failure=NO_PROPOSAL),
     )
 
-    assert cost_section(run).strip() == "n/a: the run recorded no token usage."
+    assert cost_section(run).strip() == "n/a: the tokens of D02 are unknown."
+
+
+def test_a_run_through_a_runtime_that_did_not_report_its_cache_tokens_has_no_cost() -> None:
+    run = priced_run(TokenUsage(10_000, 1_000, None, None), TokenUsage(9_000, 900, None, None))
+
+    assert cost_section(run).strip() == "n/a: the tokens of D01, D02 are unknown."
 
 
 def test_a_model_without_a_price_still_shows_its_tokens() -> None:

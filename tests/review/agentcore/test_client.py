@@ -9,7 +9,11 @@ from botocore.exceptions import ReadTimeoutError
 
 from app.core.metrics import BedrockRunError, TokenUsage
 from app.review.agent import NoValidProposal, ValidProposal
-from app.review.agentcore.client import RUNTIME_CLIENT_CONFIG, AgentCoreClient
+from app.review.agentcore.client import (
+    RUNTIME_CLIENT_CONFIG,
+    AgentCoreClient,
+    RuntimeInvocationError,
+)
 from app.review.agentcore.contract import (
     ErrorResponse,
     NoProposalResponse,
@@ -135,7 +139,7 @@ async def test_an_error_raises_with_the_tokens_the_runtime_spent() -> None:
 async def test_a_failed_call_raises_with_no_tokens(error_code: str) -> None:
     call = RuntimeCall(error_code=error_code)
 
-    with pytest.raises(BedrockRunError) as raised:
+    with pytest.raises(RuntimeInvocationError) as raised:
         await call.agent.review(claim_for_case("D01"))
 
     assert raised.value.usage == TokenUsage()
@@ -146,7 +150,7 @@ async def test_a_failed_call_raises_with_no_tokens(error_code: str) -> None:
     "body", [b"not json", b'{"outcome": "maybe"}', b'{"outcome": "proposal"}'], ids=str
 )
 async def test_an_unparseable_body_raises_with_no_tokens(body: bytes) -> None:
-    with pytest.raises(BedrockRunError) as raised:
+    with pytest.raises(RuntimeInvocationError) as raised:
         await RuntimeCall(body).agent.review(claim_for_case("D01"))
 
     assert raised.value.usage == TokenUsage()
@@ -160,7 +164,7 @@ async def test_a_timeout_raises_with_no_tokens() -> None:
     client: Any = TimingOutClient()
     agent = AgentCoreClient(RUNTIME_ARN, FakeHistory(), "eu-north-1", client)
 
-    with pytest.raises(BedrockRunError) as raised:
+    with pytest.raises(RuntimeInvocationError) as raised:
         await agent.review(claim_for_case("D01"))
 
     assert raised.value.usage == TokenUsage()

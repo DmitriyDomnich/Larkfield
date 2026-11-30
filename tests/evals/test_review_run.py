@@ -13,7 +13,7 @@ from app.review.agent import (
     StrandsReviewAgent,
     ValidProposal,
 )
-from app.review.agentcore.client import AgentCoreClient
+from app.review.agentcore.client import AgentCoreClient, RuntimeInvocationError
 from app.review.claim_data import ClaimUnderReview
 from app.review.claims_history import PossibleClaimDuplicate
 from app.review.models import Decision
@@ -146,6 +146,22 @@ async def test_run_records_each_cases_tokens_also_of_failed_cases() -> None:
     ]
 
 
+async def test_a_case_the_runtime_gave_no_answer_for_has_unknown_tokens() -> None:
+    agent = FakeAgent(RuntimeInvocationError())
+
+    results = await run_cases(agent, RunHistory(), cases("D01"), MODEL)
+
+    assert results.cases[0].failure == "error: RuntimeInvocationError"
+    assert results.cases[0].usage is None
+
+
+async def test_a_proposal_from_another_model_stops_the_run() -> None:
+    other_model = dataclasses.replace(valid("approve"), model="eu.other-model")
+
+    with pytest.raises(ValueError, match=f"used eu.other-model, REVIEW_MODEL_ID is {MODEL}"):
+        await run_cases(FakeAgent(other_model), RunHistory(), cases("D01"), MODEL)
+
+
 async def test_run_records_whether_prompt_caching_was_on() -> None:
     cached = await run_cases(FakeAgent(valid()), RunHistory(), cases("D01"), MODEL)
     uncached = await run_cases(
@@ -245,12 +261,14 @@ def test_token_usage_survives_the_results_file(tmp_path: Path) -> None:
 def test_older_results_read_as_cached_without_usage() -> None:
     data = mixed_run().model_dump(mode="json")
     del data["prompt_cache"]
+    del data["is_partial"]
     for case in data["cases"]:
         del case["usage"]
 
     results = RunResults.model_validate(data)
 
     assert results.prompt_cache is True
+    assert results.is_partial is False
     assert [case.usage for case in results.cases] == [None] * 6
 
 
@@ -295,18 +313,42 @@ def test_latest_results_skips_runs_without_prompt_caching(tmp_path: Path) -> Non
     assert latest_results("dev", tmp_path) == tmp_path / "review-2026-11-13-1000.json"
 
 
-def test_latest_results_skips_rechecks_of_some_cases(tmp_path: Path) -> None:
+def test_latest_results_skips_partial_runs(tmp_path: Path) -> None:
     complete = mixed_run()
-    recheck = complete.model_copy(
-        update={
-            "started_at": complete.started_at + timedelta(days=1),
-            "cases": complete.cases[:-1],
-        }
-    )
+    a_day_later = complete.started_at + timedelta(days=1)
+    recheck = complete.model_copy(update={"started_at": a_day_later, "is_partial": True})
     save_results(complete, tmp_path / "review-2026-11-13-1000.json")
     save_results(recheck, tmp_path / "review-2026-11-14-0900.json")
 
     assert latest_results("dev", tmp_path) == tmp_path / "review-2026-11-13-1000.json"
+
+
+def test_latest_results_is_the_newest_run_after_a_case_left_the_set(tmp_path: Path) -> None:
+    older = mixed_run()
+    newer = older.model_copy(
+        update={"started_at": older.started_at + timedelta(days=1), "cases": older.cases[:-1]}
+    )
+    save_results(older, tmp_path / "review-2026-11-13-1000.json")
+    save_results(newer, tmp_path / "review-2026-11-14-0900.json")
+
+    assert latest_results("dev", tmp_path) == tmp_path / "review-2026-11-14-0900.json"
+
+
+@pytest.mark.parametrize(
+    ("selection", "is_partial"),
+    [(["--ids", "D01"], True), (["--cases", "1"], True), ([], False)],
+    ids=["ids", "cases", "whole set"],
+)
+def test_cli_records_whether_the_run_is_partial(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, selection: list[str], is_partial: bool
+) -> None:
+    eval_settings(monkeypatch, tmp_path)
+    monkeypatch.setattr(review_cli, "build_agent", FakeAgentBuilder())
+
+    assert review_cli.main(selection) == 0
+
+    [results_path] = tmp_path.glob("review-*.json")
+    assert load_results(results_path).is_partial is is_partial
 
 
 def test_results_without_a_case_set_are_dev() -> None:

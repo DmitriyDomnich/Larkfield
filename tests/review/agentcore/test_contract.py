@@ -92,11 +92,19 @@ def test_each_response_parses_back_by_its_outcome(
     assert REVIEW_RESPONSE.validate_json(response.model_dump_json()) == response
 
 
-def test_a_response_without_cache_tokens_still_parses() -> None:
-    """from a runtime a release behind the worker"""
+def test_a_response_without_cache_tokens_parses_with_them_unknown() -> None:
+    """from a runtime a release behind the worker, which caches but doesn't report it"""
     response = REVIEW_RESPONSE.validate_json(
         '{"outcome": "error", "usage": {"input_tokens": 40, "output_tokens": 2}}'
     )
+
+    assert response.usage == TokenUsage(40, 2, cache_read_tokens=None, cache_write_tokens=None)
+
+
+def test_reported_zero_cache_tokens_stay_zero() -> None:
+    answer = ErrorResponse(usage=TokenUsage(40, 2)).model_dump_json()
+
+    response = REVIEW_RESPONSE.validate_json(answer)
 
     assert response.usage == TokenUsage(40, 2, cache_read_tokens=0, cache_write_tokens=0)
 

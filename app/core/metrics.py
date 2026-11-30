@@ -19,16 +19,21 @@ class MetricStage(StrEnum):
 class TokenUsage:
     input_tokens: int = 0
     output_tokens: int = 0
-    cache_read_tokens: int = 0
-    cache_write_tokens: int = 0
+    # None: not reported, by an agent runtime from before these fields
+    cache_read_tokens: int | None = 0
+    cache_write_tokens: int | None = 0
 
     def __add__(self, other: "TokenUsage") -> "TokenUsage":
         return TokenUsage(
             self.input_tokens + other.input_tokens,
             self.output_tokens + other.output_tokens,
-            self.cache_read_tokens + other.cache_read_tokens,
-            self.cache_write_tokens + other.cache_write_tokens,
+            _sum_if_known(self.cache_read_tokens, other.cache_read_tokens),
+            _sum_if_known(self.cache_write_tokens, other.cache_write_tokens),
         )
+
+
+def _sum_if_known(tokens: int | None, other_tokens: int | None) -> int | None:
+    return None if tokens is None or other_tokens is None else tokens + other_tokens
 
 
 class BedrockRunError(Exception):
@@ -50,15 +55,16 @@ class ClaimMetrics:
     async def bedrock_tokens(
         self, stage: MetricStage, claim_id: uuid.UUID, usage: TokenUsage
     ) -> None:
+        tokens_by_metric = {
+            "BedrockInputTokens": usage.input_tokens,
+            "BedrockOutputTokens": usage.output_tokens,
+            "BedrockCacheReadTokens": usage.cache_read_tokens,
+            "BedrockCacheWriteTokens": usage.cache_write_tokens,
+        }
         await self._emit(
             stage,
             claim_id,
-            {
-                "BedrockInputTokens": usage.input_tokens,
-                "BedrockOutputTokens": usage.output_tokens,
-                "BedrockCacheReadTokens": usage.cache_read_tokens,
-                "BedrockCacheWriteTokens": usage.cache_write_tokens,
-            },
+            {name: tokens for name, tokens in tokens_by_metric.items() if tokens is not None},
         )
 
     async def _emit(self, stage: MetricStage, claim_id: uuid.UUID, values: dict[str, int]) -> None:
