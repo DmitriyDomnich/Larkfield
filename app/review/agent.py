@@ -72,16 +72,17 @@ class StrandsReviewAgent:
         *,
         max_turns: int,
         max_proposal_attempts: int,
+        prompt_cache: bool = True,
     ) -> None:
         self._model = model
         self._model_name = model_name
         self._retriever = retriever
         self._history = history
         self._limits = {"turns": max_turns, "structured_output_attempts": max_proposal_attempts}
-        self._system_prompt: list[SystemContentBlock] = [
-            {"text": SYSTEM_PROMPT},
-            {"cachePoint": {"type": "default"}},  # cached by Bedrock
-        ]
+        # Cache tools + system prompt
+        self._system_prompt: list[SystemContentBlock] = [{"text": SYSTEM_PROMPT}]
+        if prompt_cache:
+            self._system_prompt.append({"cachePoint": {"type": "default"}})
 
     async def review(self, claim: ClaimUnderReview) -> ReviewOutcome:
         run = ReviewRun(claim, self._retriever, self._history)
@@ -113,7 +114,12 @@ class StrandsReviewAgent:
 
 def _spent_tokens(agent: Agent) -> TokenUsage:
     accumulated = agent.event_loop_metrics.accumulated_usage
-    return TokenUsage(accumulated["inputTokens"], accumulated["outputTokens"])
+    return TokenUsage(
+        accumulated["inputTokens"],
+        accumulated["outputTokens"],
+        accumulated.get("cacheReadInputTokens", 0),
+        accumulated.get("cacheWriteInputTokens", 0),
+    )
 
 
 class ReviewRun:

@@ -79,7 +79,7 @@ def test_a_saved_request_from_the_previous_release_still_parses() -> None:
             proposal=ReviewProposal.model_validate(proposal_input()),
             retrieved_clauses=["2.1", "2.3"],
             model="eu.model",
-            usage=TokenUsage(1200, 300),
+            usage=TokenUsage(1200, 300, 4400, 2200),
         ),
         NoProposalResponse(detail="no valid proposal, stop reason end_turn", usage=TokenUsage(9)),
         ErrorResponse(usage=TokenUsage(40, 2)),
@@ -90,6 +90,15 @@ def test_each_response_parses_back_by_its_outcome(
     response: ProposalResponse | NoProposalResponse | ErrorResponse,
 ) -> None:
     assert REVIEW_RESPONSE.validate_json(response.model_dump_json()) == response
+
+
+def test_a_response_without_cache_tokens_still_parses() -> None:
+    """from a runtime a release behind the worker"""
+    response = REVIEW_RESPONSE.validate_json(
+        '{"outcome": "error", "usage": {"input_tokens": 40, "output_tokens": 2}}'
+    )
+
+    assert response.usage == TokenUsage(40, 2, cache_read_tokens=0, cache_write_tokens=0)
 
 
 def test_an_unknown_outcome_is_refused() -> None:

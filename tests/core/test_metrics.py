@@ -28,22 +28,35 @@ async def test_a_failed_claim_is_one_emf_line_with_the_stage_dimension() -> None
     assert line["claim_id"] == str(CLAIM_ID)
 
 
-async def test_bedrock_tokens_are_two_metrics_in_one_line() -> None:
+async def test_bedrock_tokens_are_four_metrics_in_one_line() -> None:
     metrics = RecordingMetrics()
 
-    await metrics.bedrock_tokens(MetricStage.REVIEW, CLAIM_ID, TokenUsage(4000, 600))
+    await metrics.bedrock_tokens(MetricStage.REVIEW, CLAIM_ID, TokenUsage(4000, 600, 6600, 2200))
 
     [line] = metrics.lines()
     [directive] = line["_aws"]["CloudWatchMetrics"]
     assert directive["Metrics"] == [
         {"Name": "BedrockInputTokens", "Unit": "Count"},
         {"Name": "BedrockOutputTokens", "Unit": "Count"},
+        {"Name": "BedrockCacheReadTokens", "Unit": "Count"},
+        {"Name": "BedrockCacheWriteTokens", "Unit": "Count"},
     ]
-    assert (line["Stage"], line["BedrockInputTokens"], line["BedrockOutputTokens"]) == (
-        "review",
-        4000,
-        600,
-    )
+    assert line["Stage"] == "review"
+    assert (
+        line["BedrockInputTokens"],
+        line["BedrockOutputTokens"],
+        line["BedrockCacheReadTokens"],
+        line["BedrockCacheWriteTokens"],
+    ) == (4000, 600, 6600, 2200)
+
+
+async def test_a_stage_without_caching_writes_zero_cache_tokens() -> None:
+    metrics = RecordingMetrics()
+
+    await metrics.bedrock_tokens(MetricStage.EXTRACTION, CLAIM_ID, TokenUsage(4000, 600))
+
+    [line] = metrics.lines()
+    assert (line["BedrockCacheReadTokens"], line["BedrockCacheWriteTokens"]) == (0, 0)
 
 
 @pytest.mark.parametrize("app_env", ["dev", "prod"])
@@ -59,4 +72,4 @@ async def test_lines_go_to_stdout_by_default(capsys: pytest.CaptureFixture[str])
 
 
 def test_token_usage_adds_up() -> None:
-    assert TokenUsage(10, 5) + TokenUsage(3, 2) == TokenUsage(13, 7)
+    assert TokenUsage(10, 5, 100, 20) + TokenUsage(3, 2, 50, 8) == TokenUsage(13, 7, 150, 28)

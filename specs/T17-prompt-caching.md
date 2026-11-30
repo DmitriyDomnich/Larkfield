@@ -8,7 +8,7 @@ claim (Known gaps), changing the prompt or the tools.
 
 | Criterion | How | Tested by | Browser |
 |---|---|---|---|
-| Prompt caching is enabled for the part of the agent's prompt that is the same on every call | `StrandsReviewAgent` keeps its one `cachePoint` (5-minute default TTL) after the system prompt; Claude reads tools → system → messages, so it caches the 5 tool definitions and the system prompt as one prefix (≈ 2,000–2,300 tokens). `prompt_cache=False`, passed only by the eval's `--no-prompt-cache`, sends no cache point. After run: every case has cache reads | `tests/review/test_agent.py` (cache point last in the system blocks, none with `prompt_cache=False`, tool specs identical for two claims with different clauses and duplicates); `evals/reports/review-*.json` of the after run | No |
+| Prompt caching is enabled for the part of the agent's prompt that is the same on every call | `StrandsReviewAgent` keeps its one `cachePoint` (5-minute default TTL) after the system prompt; Claude reads tools → system → messages, so it caches the 5 tool definitions and the system prompt as one prefix (≈ 2,000–2,300 tokens). `prompt_cache=False`, passed only by the eval's `--no-prompt-cache`, sends no cache point. After run: every case has cache reads | `tests/review/test_agent.py` (cache point last in the system blocks, none with `prompt_cache=False`, tool specs identical for two claims with different clauses and duplicates); `tests/review/test_worker.py`, `tests/review/agentcore/test_server.py` (the worker's and the runtime's agent send the cache point); `evals/reports/review-*.json` of the after run | No |
 | A report with cost per claim and the review evaluation results, before and after | Each case records its token usage (input, output, cache read, cache write); the review report gets a Cost section: USD per claim (measured and cold), tokens by kind, share of input read from cache. Before = `make eval-review args="--no-prompt-cache"`, after = `make eval-review`, both the 24 dev cases in-process; Results compares them, with T07's extraction cost added for the whole claim. Answers unchanged by the T16 method (Design decisions) | `tests/evals/test_review_run.py` (usage recorded, also for a failed case; `--no-prompt-cache`), `test_review_report.py` (Cost section, `n/a` for runs without usage), `test_review_recorded_run.py`; committed before / after reports | No |
 | Cache reads are visible in logs or a metric | `TokenUsage` gets `cache_read_tokens` / `cache_write_tokens` from Strands' `accumulated_usage`; the per-claim EMF line adds `BedrockCacheReadTokens` / `BedrockCacheWriteTokens`; the AgentCore contract carries them (default 0); the dashboard token widgets plot them for `review` | `tests/core/test_metrics.py`, `tests/review/test_agent.py`, `tests/review/agentcore/test_contract.py` (a response without cache fields still parses), `test_server.py`, `test_client.py`, `tests/review/test_review_db.py` | No |
 
@@ -52,7 +52,11 @@ sequenceDiagram
   × $0.33 + output × $16.50 per MTok (eu Sonnet 4.6, [pricing](https://aws.amazon.com/bedrock/pricing/)),
   `ModelPrice` in `evals/extraction/pricing.py` gets the two cache rates. Per claim = mean over all
   cases of the run. **Cold** per claim = measured + first-call cache read × (write − read) rate: what
-  a claim costs when the previous one was > 5 min ago (production). Runs without usage show `n/a`.
+  a claim costs when the previous one was > 5 min ago (production). Strands only gives a
+  claim's totals, so the first-call read comes from the run: the prefix is the same on every call,
+  its size is the run's largest cache write; a case without a cache write read it on its first
+  call, a case with one was cold already. No write in the run: Cold `n/a`. Runs without usage
+  show `n/a`.
 - **Answers unchanged = the T16 method:** after vs before on the 24 dev cases; a differing case gets
   2 more cached and 2 uncached runs (`--ids`, with its `process_after` cases) and counts as changed
   only if it differs cached and not uncached. D14 / D16 rejected in both. *Rejected:* the holdout
@@ -121,3 +125,9 @@ No new settings or IAM. Terraform `modules/monitoring`: the token widgets add
   `BedrockCacheReadTokens` > 0, the dashboard shows both cache lines; dev workers back to 0.
 
 ## Results
+
+## Commit plan
+
+- [x] 1. Agent and metrics: `StrandsReviewAgent(prompt_cache=True)` (cache point last in the system blocks, none when off, tool specs identical across claims); cache tokens in `TokenUsage` from `accumulated_usage`, the per-claim EMF line, the AgentCore contract (default 0), server and client; dashboard token widgets plot them for `review` — criteria 1, 3 — `add the prompt cache switch to the review agent, cache read and write tokens to the token usage, the metric line, the agentcore contract and the dashboard`
+- [ ] 2. Eval: usage per case (also for a failed case), `prompt_cache` in the results, `--no-prompt-cache`; cache rates in `ModelPrice`; Cost section in the review report (`n/a` without usage); committed reports re-rendered — criteria 1, 2 — `record token usage per review eval case, add --no-prompt-cache and the cost section to the review report`
+- [ ] 3. Before / after runs, rechecks, Results with the whole-claim cost — criteria 1, 2 — `add the before and after prompt caching review runs and their results to the spec`

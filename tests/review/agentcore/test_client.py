@@ -46,7 +46,7 @@ PROPOSAL = ProposalResponse(
     proposal=ReviewProposal.model_validate(proposal_input()),
     retrieved_clauses=["FAQ-13", "2.1"],
     model=MODEL,
-    usage=TokenUsage(1200, 300),
+    usage=TokenUsage(1200, 300, 4400, 2200),
 )
 
 
@@ -100,25 +100,27 @@ async def test_a_proposal_maps_to_a_valid_proposal_with_its_tokens() -> None:
     assert outcome.proposal.decision is Decision.APPROVE
     assert outcome.retrieved_clauses == ["FAQ-13", "2.1"]
     assert outcome.model == MODEL
-    assert outcome.usage == TokenUsage(1200, 300)
+    assert outcome.usage == TokenUsage(1200, 300, 4400, 2200)
 
 
 async def test_no_proposal_maps_to_no_valid_proposal_with_its_tokens() -> None:
-    answer = NoProposalResponse(detail="stop reason limit_turns", usage=TokenUsage(90, 12))
+    answer = NoProposalResponse(
+        detail="stop reason limit_turns", usage=TokenUsage(90, 12, 1500, 700)
+    )
 
     outcome = await RuntimeCall(answer).agent.review(claim_for_case("D01"))
 
     assert outcome == NoValidProposal("stop reason limit_turns")
-    assert outcome.usage == TokenUsage(90, 12)
+    assert outcome.usage == TokenUsage(90, 12, 1500, 700)
 
 
 async def test_an_error_raises_with_the_tokens_the_runtime_spent() -> None:
-    call = RuntimeCall(ErrorResponse(usage=TokenUsage(40, 2)))
+    call = RuntimeCall(ErrorResponse(usage=TokenUsage(40, 2, 1500, 700)))
 
     with pytest.raises(BedrockRunError) as raised:
         await call.agent.review(claim_for_case("D01"))
 
-    assert raised.value.usage == TokenUsage(40, 2)
+    assert raised.value.usage == TokenUsage(40, 2, 1500, 700)
 
 
 @pytest.mark.parametrize(

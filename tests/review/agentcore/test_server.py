@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from strands.types.event_loop import Usage
 
 from app.review.agentcore.contract import ReviewRequest
 from app.review.agentcore.server import (
@@ -23,6 +24,7 @@ from app.review.prompts import (
     SEARCH_POLICY_TOOL,
 )
 from tests.review.fakes import (
+    CACHED_SYSTEM_BLOCKS,
     FakeRetriever,
     ScriptedModel,
     Turn,
@@ -34,6 +36,13 @@ from tests.review.fakes import (
 MODEL_NAME = "eu.anthropic.test-review-model"
 SEARCH = (SEARCH_POLICY_TOOL, {"query": "lunch limit on a business trip"})
 APPROVE_D01 = proposal_input("approve", [("2.1", "lunch EUR 25, dinner EUR 45")])
+CACHED_CALL_USAGE: Usage = {
+    "inputTokens": 10,
+    "outputTokens": 5,
+    "totalTokens": 2215,
+    "cacheReadInputTokens": 1500,
+    "cacheWriteInputTokens": 700,
+}
 EARLIER_D01 = PossibleClaimDuplicate(
     claim_id=uuid.uuid4(),
     vendor_name="Brauhaus am Markt",
@@ -91,7 +100,8 @@ def test_ping_reports_healthy_without_a_changing_timestamp() -> None:
 
 
 def test_a_valid_proposal_comes_back_with_its_clauses_model_and_tokens() -> None:
-    client, _ = runtime(SEARCH, (PROPOSAL_TOOL, APPROVE_D01))
+    client, model = runtime(SEARCH, (PROPOSAL_TOOL, APPROVE_D01))
+    model.call_usage = CACHED_CALL_USAGE
 
     body = invoke(client)
 
@@ -100,7 +110,20 @@ def test_a_valid_proposal_comes_back_with_its_clauses_model_and_tokens() -> None
     assert body["proposal"]["reasons"][0]["clause_id"] == "2.1"
     assert body["retrieved_clauses"] == ["2.1"]
     assert body["model"] == MODEL_NAME
-    assert body["usage"] == {"input_tokens": 20, "output_tokens": 10}
+    assert body["usage"] == {
+        "input_tokens": 20,
+        "output_tokens": 10,
+        "cache_read_tokens": 3000,
+        "cache_write_tokens": 1400,
+    }
+
+
+def test_the_runtime_caches_the_tools_and_system_prompt() -> None:
+    client, model = runtime(SEARCH, (PROPOSAL_TOOL, APPROVE_D01))
+
+    invoke(client)
+
+    assert [call.system_blocks for call in model.calls] == [CACHED_SYSTEM_BLOCKS] * 2
 
 
 def test_the_history_tools_answer_from_the_request() -> None:
@@ -135,23 +158,39 @@ def test_the_quote_check_still_applies_in_the_runtime() -> None:
 
 def test_no_valid_proposal_comes_back_with_its_detail_and_tokens() -> None:
     faq_quote = proposal_input("approve", [("FAQ-13", "FAQ-13 text is quoted here")])
-    client, _ = runtime(SEARCH, *[(PROPOSAL_TOOL, faq_quote)] * 3)
+    client, model = runtime(SEARCH, *[(PROPOSAL_TOOL, faq_quote)] * 3)
+    model.call_usage = CACHED_CALL_USAGE
 
     body = invoke(client)
 
     assert body["outcome"] == "no_proposal"
     assert "limit_structured_output_attempts" in body["detail"]
-    assert body["usage"]["input_tokens"] > 0
+    assert len(model.calls) == 3
+    assert body["usage"] == {
+        "input_tokens": 30,
+        "output_tokens": 15,
+        "cache_read_tokens": 4500,
+        "cache_write_tokens": 2100,
+    }
 
 
 def test_a_failing_tool_is_an_error_with_the_tokens_spent_not_an_http_error() -> None:
-    client, _ = runtime(
+    client, model = runtime(
         SEARCH, (PROPOSAL_TOOL, APPROVE_D01), retriever=FakeRetriever(error=RuntimeError("down"))
     )
+    model.call_usage = CACHED_CALL_USAGE
 
     body = invoke(client)
 
-    assert body == {"outcome": "error", "usage": {"input_tokens": 10, "output_tokens": 5}}
+    assert body == {
+        "outcome": "error",
+        "usage": {
+            "input_tokens": 10,
+            "output_tokens": 5,
+            "cache_read_tokens": 1500,
+            "cache_write_tokens": 700,
+        },
+    }
 
 
 def test_a_request_that_is_not_a_review_request_is_refused() -> None:
