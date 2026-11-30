@@ -79,7 +79,8 @@ async def create_claim(
     response_model=ClaimPage,
     summary="List claims",
     description=(
-        "Employees see their own claims, reviewers all claims; newest first. "
+        "Employees see their own claims; reviewers also the claims assigned to them and those with "
+        "no reviewer. Newest first. "
         "`submitted_after` (inclusive) and `submitted_before` (exclusive) need a time zone."
     ),
     responses=_errors(422),

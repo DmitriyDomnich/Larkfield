@@ -126,13 +126,63 @@ async def test_other_employees_claim_is_indistinguishable_from_a_missing_one(
     assert theirs.json() == missing.json()
 
 
-async def test_reviewer_gets_any_claim(api: AsyncClient, as_: Any) -> None:
+async def assign(db_session: AsyncSession, claim_id: str, reviewer_sub: str | None) -> None:
+    await db_session.execute(
+        update(Claim).where(Claim.id == claim_id).values(reviewer_sub=reviewer_sub)
+    )
+    await db_session.commit()
+
+
+@pytest.mark.parametrize("assigned_to", ["reviewer-1", None], ids=["mine", "nobody's"])
+async def test_reviewer_gets_a_claim_assigned_to_them_or_to_nobody(
+    api: AsyncClient, db_session: AsyncSession, as_: Any, assigned_to: str | None
+) -> None:
     claim = (await submit(api, as_()))["claim"]
+    await assign(db_session, claim["id"], assigned_to)
 
     response = await api.get(f"/claims/{claim['id']}", headers=as_(**REVIEWER))
 
     assert response.status_code == 200
     assert response.json()["id"] == claim["id"]
+
+
+@pytest.mark.parametrize("part", ["", "/file", "/extraction", "/review"])
+async def test_another_reviewers_claim_is_indistinguishable_from_a_missing_one(
+    api: AsyncClient, db_session: AsyncSession, as_: Any, part: str
+) -> None:
+    claim = (await submit(api, as_()))["claim"]
+    await assign(db_session, claim["id"], "reviewer-2")
+
+    theirs = await api.get(f"/claims/{claim['id']}{part}", headers=as_(**REVIEWER))
+    missing = await api.get(f"/claims/{uuid.uuid4()}{part}", headers=as_(**REVIEWER))
+
+    assert theirs.status_code == missing.status_code == 404
+    assert theirs.json() == missing.json() == {"detail": "Claim not found"}
+
+
+async def test_reviewer_lists_their_own_assigned_and_unassigned_claims(
+    api: AsyncClient, db_session: AsyncSession, as_: Any
+) -> None:
+    submitted_by_me = (await submit(api, as_(**REVIEWER)))["claim"]["id"]
+    mine, nobodys, theirs = [(await submit(api, as_()))["claim"]["id"] for _ in range(3)]
+    await assign(db_session, submitted_by_me, "reviewer-2")
+    await assign(db_session, mine, "reviewer-1")
+    await assign(db_session, theirs, "reviewer-2")
+
+    assert await listed_ids(api, as_(**REVIEWER), "") == {submitted_by_me, mine, nobodys}
+    assert theirs in await listed_ids(api, as_("reviewer-2", "reviewer"), "")
+
+
+async def test_being_assigned_shows_an_employee_nothing(
+    api: AsyncClient, db_session: AsyncSession, as_: Any
+) -> None:
+    claim = (await submit(api, as_(sub="user-2")))["claim"]
+    await assign(db_session, claim["id"], "user-1")  # demoted after the claim was assigned
+
+    response = await api.get(f"/claims/{claim['id']}", headers=as_())
+
+    assert response.status_code == 404
+    assert await listed_ids(api, as_(), "") == set()
 
 
 async def test_reviewer_lists_all_claims_by_status_and_page(

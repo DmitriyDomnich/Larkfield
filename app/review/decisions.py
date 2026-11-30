@@ -3,14 +3,20 @@ import uuid
 from typing import Any
 
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.auth.dependencies import CurrentUser
 from app.auth.roles import Role
 from app.claims.models import Claim
-from app.claims.service import ClaimNotFoundError, InvalidTransitionError, get_claim, transition
+from app.claims.service import (
+    ClaimNotFoundError,
+    InvalidTransitionError,
+    get_claim,
+    transition,
+    visible_to,
+)
 from app.claims.status import ClaimStatus
 from app.notifications.queue import ClaimNotification, NotifiedStatus, build_notification
 from app.review.claim_data import load_expense, with_corrections
@@ -50,7 +56,7 @@ class InvalidCorrectionsError(Exception):
 async def decide_claim(
     session: AsyncSession, reviewer: CurrentUser, claim_id: uuid.UUID, data: DecisionCreate
 ) -> tuple[ReviewerDecision, ClaimNotification]:
-    claim = await _lock_claim(session, claim_id)
+    claim = await _lock_claim(session, claim_id, visible_to(reviewer))
     if claim is None:
         raise ClaimNotFoundError(claim_id)
     if claim.employee_sub == reviewer.sub:
@@ -85,7 +91,7 @@ async def decide_claim(
 async def answer_claim(
     session: AsyncSession, employee: CurrentUser, claim_id: uuid.UUID, data: AnswerCreate
 ) -> ClaimAnswer:
-    claim = await _lock_claim(session, claim_id, owner=employee.sub)
+    claim = await _lock_claim(session, claim_id, Claim.employee_sub == employee.sub)
     if claim is None:
         raise ClaimNotFoundError(claim_id)
     reviewer_decision = await _find_unanswered_request(session, claim_id)
@@ -149,12 +155,14 @@ async def _check_corrections(
 
 
 async def _lock_claim(
-    session: AsyncSession, claim_id: uuid.UUID, *, owner: str | None = None
+    session: AsyncSession, claim_id: uuid.UUID, allowed: ColumnElement[bool]
 ) -> Claim | None:
-    query = select(Claim).where(Claim.id == claim_id)
-    if owner is not None:
-        query = query.where(Claim.employee_sub == owner)
-    return await session.scalar(query.with_for_update().execution_options(populate_existing=True))
+    return await session.scalar(
+        select(Claim)
+        .where(Claim.id == claim_id, allowed)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
 
 
 async def _find_undecided_proposal(session: AsyncSession, claim_id: uuid.UUID) -> Proposal | None:

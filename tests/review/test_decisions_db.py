@@ -139,6 +139,11 @@ async def create_needs_info_claim(
     return claim_id
 
 
+async def assign_reviewer(session: AsyncSession, claim_id: uuid.UUID, reviewer_sub: str) -> None:
+    (await load_claim(session, claim_id)).reviewer_sub = reviewer_sub
+    await session.commit()
+
+
 async def load_claim(session: AsyncSession, claim_id: uuid.UUID) -> Claim:
     claim = await session.scalar(
         select(Claim).where(Claim.id == claim_id).execution_options(populate_existing=True)
@@ -349,6 +354,38 @@ async def test_another_reviewer_can_decide_a_reviewers_claim(
     )
 
     assert response.status_code == 201
+
+
+async def test_a_claim_assigned_to_another_reviewer_is_not_found_and_stays_undecided(
+    api: AsyncClient, db_session: AsyncSession, as_: Any
+) -> None:
+    claim_id = await create_claim_in_review(db_session)
+    await assign_reviewer(db_session, claim_id, REVIEWER)
+    path, approve = f"/claims/{claim_id}/decision", {"decision": "approve"}
+
+    theirs = await api.post(path, json=approve, headers=as_("reviewer-2", "reviewer"))
+    status = (await load_claim(db_session, claim_id)).status
+    decisions = await list_decisions(db_session, claim_id)
+    mine = await api.post(path, json=approve, headers=as_(REVIEWER, "reviewer"))
+
+    assert theirs.status_code == 404
+    assert theirs.json() == {"detail": "Claim not found"}
+    assert (status, decisions) == (S.IN_REVIEW, [])
+    assert mine.status_code == 201
+
+
+async def test_the_reviewer_who_submitted_an_assigned_claim_still_gets_403(
+    api: AsyncClient, db_session: AsyncSession, reviewer: dict[str, str]
+) -> None:
+    claim_id = await create_claim_in_review(db_session, employee_sub=REVIEWER)
+    await assign_reviewer(db_session, claim_id, "reviewer-2")
+
+    response = await api.post(
+        f"/claims/{claim_id}/decision", json={"decision": "approve"}, headers=reviewer
+    )
+
+    assert response.status_code == 403
+    assert await list_decisions(db_session, claim_id) == []
 
 
 @pytest.mark.parametrize("status", [S.EXTRACTED, S.APPROVED, S.NEEDS_INFO, S.FAILED])
