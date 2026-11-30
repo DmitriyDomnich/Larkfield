@@ -8,8 +8,8 @@ claim (Known gaps), changing the prompt or the tools.
 
 | Criterion | How | Tested by | Browser |
 |---|---|---|---|
-| Prompt caching is enabled for the part of the agent's prompt that is the same on every call | `StrandsReviewAgent` keeps its one `cachePoint` (5-minute default TTL) after the system prompt; Claude reads tools → system → messages, so it caches the 5 tool definitions and the system prompt as one prefix (≈ 2,000–2,300 tokens). `prompt_cache=False`, passed only by the eval's `--no-prompt-cache`, sends no cache point. After run: every case has cache reads | `tests/review/test_agent.py` (cache point last in the system blocks, none with `prompt_cache=False`, tool specs identical for two claims with different clauses and duplicates); `tests/review/test_worker.py`, `tests/review/agentcore/test_server.py` (the worker's and the runtime's agent send the cache point); `evals/reports/review-*.json` of the after run | No |
-| A report with cost per claim and the review evaluation results, before and after | Each case records its token usage (input, output, cache read, cache write); the review report gets a Cost section: USD per claim (measured and cold), tokens by kind, share of input read from cache. Before = `make eval-review args="--no-prompt-cache"`, after = `make eval-review`, both the 24 dev cases in-process; Results compares them, with T07's extraction cost added for the whole claim. Answers unchanged by the T16 method (Design decisions) | `tests/evals/test_review_run.py` (usage recorded, also for a failed case; `--no-prompt-cache`), `test_review_report.py` (Cost section, `n/a` for runs without usage), `test_review_recorded_run.py`; committed before / after reports | No |
+| Prompt caching is enabled for the part of the agent's prompt that is the same on every call | `StrandsReviewAgent` keeps its one `cachePoint` (5-minute default TTL) after the system prompt; Claude reads tools → system → messages, so it caches the 5 tool definitions and the system prompt as one prefix (≈ 2,000–2,300 tokens). `prompt_cache=False`, passed only by the eval's `--no-prompt-cache`, sends no cache point. After run: every case has cache reads | `tests/review/test_agent.py` (cache point last in the system blocks, none with `prompt_cache=False`, tool specs identical for two claims with different clauses and duplicates); `tests/review/test_worker.py`, `tests/review/agentcore/test_server.py` (the worker's and the runtime's agent send the cache point); `tests/evals/test_review_prompt_cache_run.py` on the committed after run (cache reads in every case) | No |
+| A report with cost per claim and the review evaluation results, before and after | Each case records its token usage (input, output, cache read, cache write); the review report gets a Cost section: USD per claim (measured and cold), tokens by kind, share of input read from cache. Before = `make eval-review args="--no-prompt-cache"`, after = `make eval-review`, both the 24 dev cases in-process; Results compares them, with T07's extraction cost added for the whole claim. Answers unchanged by the T16 method (Design decisions) | `tests/evals/test_review_run.py` (usage recorded, also for a failed case; `--no-prompt-cache`), `test_review_report.py` (Cost section, `n/a` for runs without usage), `test_review_recorded_run.py`, `test_review_prompt_cache_run.py` (the committed before / after runs: costs, decisions, reports) | No |
 | Cache reads are visible in logs or a metric | `TokenUsage` gets `cache_read_tokens` / `cache_write_tokens` from Strands' `accumulated_usage`; the per-claim EMF line adds `BedrockCacheReadTokens` / `BedrockCacheWriteTokens`; the AgentCore contract carries them (default 0); the dashboard token widgets plot them for `review` | `tests/core/test_metrics.py`, `tests/review/test_agent.py`, `tests/review/agentcore/test_contract.py` (a response without cache fields still parses), `test_server.py`, `test_client.py`, `tests/review/test_review_db.py` | No |
 
 ## Flow
@@ -64,8 +64,8 @@ sequenceDiagram
   (`latest_results` takes the newest of the cached in-process runs with the most cases). D14 / D16 rejected in both. *Rejected:* the holdout
   set (it judges prompt changes; the prompt doesn't change); comparing with
   `review-2026-11-13-1307` only (two weeks of model drift would count against caching).
-- **Eval in-process:** the cache lives in Bedrock, so AgentCore doesn't change it; the AgentCore
-  path is checked by one dev claim. *Rejected:* both runs through AgentCore (same tokens, more
+- **Eval in-process:** the cache lives in Bedrock, so AgentCore doesn't change it; the worker is
+  checked by two claims on the local stack, the AgentCore path by its tests only (Known gaps). *Rejected:* both runs through AgentCore (same tokens, more
   moving parts).
 - **Metrics in the existing EMF line** ([EMF](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch_Embedded_Metric_Format_Specification.html)):
   the log line is the log, CloudWatch makes it the metric; written for every stage (0 for
@@ -113,6 +113,8 @@ No new settings or IAM. Terraform `modules/monitoring`: the token widgets add
   Cold figure is the production estimate.
 - Cross-region routing can turn reads into writes under load; the metrics show it.
 - Extraction isn't cached.
+- Not deployed for this ticket: the CloudWatch metrics, the dashboard lines and the AgentCore path
+  with caching are covered by tests and Terraform's checks, not seen live.
 
 ## Testing
 
@@ -123,13 +125,31 @@ No new settings or IAM. Terraform `modules/monitoring`: the token widgets add
   `.md`.
 - **Integration:** `test_review_db.py`: the worker's EMF line carries the cache fields.
 - **Manual:** `make eval-review args="--no-prompt-cache"`, then `make eval-review`; rechecks for any
-  differing case; deploy dev, D02 through the UI: the worker's EMF line has
-  `BedrockCacheReadTokens` > 0, the dashboard shows both cache lines; dev workers back to 0.
+  differing case; two claims through the UI on the local stack within 5 min (dev workers at 0): the
+  worker's EMF line has a cache write for the first, only reads for the second.
 
 ## Results
+
+2026-11-30, 24 dev cases in-process, Sonnet 4.6: before `review-no-prompt-cache-2026-11-30-0955`, after
+`review-2026-11-30-1002`.
+
+| Per claim | Before | After, measured | After, cold |
+|---|---|---|---|
+| Review | $0.0630 | $0.0416 (−34.0 %) | $0.0504 (−20.0 %) |
+| Whole claim, with T07's extraction ($0.0257) | $0.0887 | $0.0673 (−24.1 %) | $0.0761 (−14.2 %) |
+
+- **Cache:** the prefix is 2,412 tokens. D01's first call wrote it, the run's other 75 calls read it:
+  51.5 % of the input. Reads per case are 2,412 × its calls (2–6). Both runs sent about the same
+  input (345,868 and 351,373 tokens); the after run's own tokens without caching would cost $0.0639.
+- **Answers unchanged:** accuracy 22/24 before, 23/24 after; D14 and D16 rejected in both; citation
+  and quote scores identical. D13 alone differed (reject before, approve after); with the
+  rechecks (reports not committed): approve 3 of 3 cached, 2 of 3 uncached, so model variance. D09,
+  D20 and E01 cite different clauses for the same decision.
+- **Local stack:** two claims 49 s apart. EMF lines: the first wrote 2,412 and read 4,824 ($0.0438,
+  −22.0 % against its tokens uncached), the second wrote 0 and read 7,236 ($0.0391, −35.5 %).
 
 ## Commit plan
 
 - [x] 1. Agent and metrics: `StrandsReviewAgent(prompt_cache=True)` (cache point last in the system blocks, none when off, tool specs identical across claims); cache tokens in `TokenUsage` from `accumulated_usage`, the per-claim EMF line, the AgentCore contract (default 0), server and client; dashboard token widgets plot them for `review` — criteria 1, 3 — `add the prompt cache switch to the review agent, cache read and write tokens to the token usage, the metric line, the agentcore contract and the dashboard`
 - [x] 2. Eval: usage per case (also for a failed case), `prompt_cache` in the results, `--no-prompt-cache`; cache rates in `ModelPrice`; Cost section in the review report (`n/a` without usage); committed reports re-rendered — criteria 1, 2 — `record token usage per review eval case, add --no-prompt-cache and the cost section to the review report`
-- [ ] 3. Before / after runs, rechecks, Results with the whole-claim cost — criteria 1, 2 — `add the before and after prompt caching review runs and their results to the spec`
+- [x] 3. Before / after runs, rechecks, a test on the committed runs, Results with the whole-claim cost — criteria 1, 2 — `add the before and after prompt caching review runs and their results to the spec`
