@@ -1,7 +1,10 @@
 from collections.abc import Iterable
+from decimal import Decimal
 
 from app.review.models import Decision
+from evals.extraction.report import format_usd
 from evals.review.cases import CASE_SETS
+from evals.review.cost import RunCost, run_cost
 from evals.review.results import RunResults
 from evals.review.scoring import CaseScore, Ratio, RunScore
 
@@ -39,6 +42,63 @@ def context_cell(score: CaseScore) -> str:
     expected = len(score.expected_clauses)
     found = f"{expected - len(missed)}/{expected}"
     return found + (f" miss {', '.join(missed)}" if missed else "")
+
+
+def cost_section(results: RunResults) -> list[str]:
+    lines = ["## Cost", ""]
+    cost = run_cost(results)
+    if cost is None:
+        return [*lines, "n/a: the run recorded no token usage."]
+    lines += [f"Prompt caching {'on' if results.prompt_cache else 'off'}.", ""]
+    if cost.price is None:
+        lines += [f"No price for `{results.model}` in `evals/extraction/pricing.py`.", ""]
+    else:
+        lines += [
+            f"USD per million tokens: input {cost.price.input_per_mtok}, "
+            f"cache write {cost.price.cache_write_per_mtok}, "
+            f"cache read {cost.price.cache_read_per_mtok}, "
+            f"output {cost.price.output_per_mtok}.",
+            "",
+        ]
+    lines += [
+        "- **measured**: the mean cost of the run's cases, reviewed back to back",
+        "- **cold**: the same when each claim's first call has to write the cache, because the "
+        "previous claim was over 5 minutes ago",
+        "",
+        "| Metric | Value |",
+        "|---|---|",
+        f"| cost per claim, measured | {usd_cell(cost.measured_per_claim)} |",
+        f"| cost per claim, cold | {usd_cell(cost.cold_per_claim)} |",
+        f"| input read from the cache | {percent_cell(cost.cached_input_share)} |",
+        "",
+        *token_table(cost),
+    ]
+    return lines
+
+
+def usd_cell(value: Decimal | None) -> str:
+    return "n/a" if value is None else format_usd(value)
+
+
+def percent_cell(share: float | None) -> str:
+    return "n/a" if share is None else f"{share:.1%}"
+
+
+def token_table(cost: RunCost) -> list[str]:
+    totals = {
+        "input (uncached)": cost.tokens.input_tokens,
+        "cache write": cost.tokens.cache_write_tokens,
+        "cache read": cost.tokens.cache_read_tokens,
+        "output": cost.tokens.output_tokens,
+    }
+    return [
+        "| Tokens | Total | Per claim |",
+        "|---|---|---|",
+        *(
+            f"| {kind} | {total} | {total / cost.claim_count:.0f} |"
+            for kind, total in totals.items()
+        ),
+    ]
 
 
 def render_report(results: RunResults, score: RunScore) -> str:
@@ -108,6 +168,8 @@ def render_report(results: RunResults, score: RunScore) -> str:
         f"| citation recall | {ratio_cell(score.citation_recall)} |",
         f"| quote validity | {ratio_cell(score.quote_validity)} |",
         f"| context recall | {ratio_cell(score.context_recall)} |",
+        "",
+        *cost_section(results),
         "",
         "## Per case",
         "",

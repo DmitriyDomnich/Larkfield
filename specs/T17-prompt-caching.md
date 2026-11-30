@@ -54,12 +54,14 @@ sequenceDiagram
   cases of the run. **Cold** per claim = measured + first-call cache read × (write − read) rate: what
   a claim costs when the previous one was > 5 min ago (production). Strands only gives a
   claim's totals, so the first-call read comes from the run: the prefix is the same on every call,
-  its size is the run's largest cache write; a case without a cache write read it on its first
+  its size is the run's smallest non-zero cache write (a case may write it more than once when a call
+  lands in another region); a case without a cache write read it on its first
   call, a case with one was cold already. No write in the run: Cold `n/a`. Runs without usage
   show `n/a`.
 - **Answers unchanged = the T16 method:** after vs before on the 24 dev cases; a differing case gets
   2 more cached and 2 uncached runs (`--ids`, with its `process_after` cases) and counts as changed
-  only if it differs cached and not uncached. D14 / D16 rejected in both. *Rejected:* the holdout
+  only if it differs cached and not uncached. Rechecks and uncached runs are never the recorded run
+  (`latest_results` takes the newest of the cached in-process runs with the most cases). D14 / D16 rejected in both. *Rejected:* the holdout
   set (it judges prompt changes; the prompt doesn't change); comparing with
   `review-2026-11-13-1307` only (two weeks of model drift would count against caching).
 - **Eval in-process:** the cache lives in Bedrock, so AgentCore doesn't change it; the AgentCore
@@ -129,5 +131,5 @@ No new settings or IAM. Terraform `modules/monitoring`: the token widgets add
 ## Commit plan
 
 - [x] 1. Agent and metrics: `StrandsReviewAgent(prompt_cache=True)` (cache point last in the system blocks, none when off, tool specs identical across claims); cache tokens in `TokenUsage` from `accumulated_usage`, the per-claim EMF line, the AgentCore contract (default 0), server and client; dashboard token widgets plot them for `review` — criteria 1, 3 — `add the prompt cache switch to the review agent, cache read and write tokens to the token usage, the metric line, the agentcore contract and the dashboard`
-- [ ] 2. Eval: usage per case (also for a failed case), `prompt_cache` in the results, `--no-prompt-cache`; cache rates in `ModelPrice`; Cost section in the review report (`n/a` without usage); committed reports re-rendered — criteria 1, 2 — `record token usage per review eval case, add --no-prompt-cache and the cost section to the review report`
+- [x] 2. Eval: usage per case (also for a failed case), `prompt_cache` in the results, `--no-prompt-cache`; cache rates in `ModelPrice`; Cost section in the review report (`n/a` without usage); committed reports re-rendered — criteria 1, 2 — `record token usage per review eval case, add --no-prompt-cache and the cost section to the review report`
 - [ ] 3. Before / after runs, rechecks, Results with the whole-claim cost — criteria 1, 2 — `add the before and after prompt caching review runs and their results to the spec`

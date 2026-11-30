@@ -1,3 +1,5 @@
+from app.core.metrics import TokenUsage
+from evals.extraction.pricing import model_price
 from evals.review.report import render_report
 from evals.review.results import RunResults
 from evals.review.scoring import score_run
@@ -18,6 +20,7 @@ def test_report_has_every_section() -> None:
         "## Injection cases",
         "## Decisions",
         "## Citations, quotes and retrieval",
+        "## Cost",
         "## Per case",
         "## Misses",
     ):
@@ -91,3 +94,119 @@ def test_no_misses() -> None:
     report = render(run_results(result("D01", proposal("approve", "2.1"), ["2.1"])))
 
     assert report.endswith("## Misses\n\nNone.\n")
+
+
+PRICED_MODEL = "eu.anthropic.claude-sonnet-4-6"
+
+
+def priced_run(*usages: TokenUsage, prompt_cache: bool = True) -> RunResults:
+    run = run_results(
+        *(
+            result(case.id, None, failure=NO_PROPOSAL, usage=usage)
+            for case, usage in zip(CASES, usages, strict=False)
+        )
+    )
+    return run.model_copy(update={"model": PRICED_MODEL, "prompt_cache": prompt_cache})
+
+
+def cost_section(results: RunResults) -> str:
+    return render(results).split("## Cost")[1].split("## Per case")[0]
+
+
+def test_the_eu_sonnet_prices() -> None:
+    price = model_price(PRICED_MODEL)
+
+    assert [
+        str(rate)
+        for rate in (
+            price.input_per_mtok,
+            price.output_per_mtok,
+            price.cache_write_per_mtok,
+            price.cache_read_per_mtok,
+        )
+    ] == ["3.30", "16.50", "4.125", "0.33"]
+
+
+def test_cost_per_claim_measured_and_cold_with_the_tokens_by_kind() -> None:
+    section = cost_section(
+        priced_run(
+            TokenUsage(10_000, 1_000, 4_000, 2_000),
+            TokenUsage(20_000, 2_000, 8_000, 0),
+            TokenUsage(6_000, 600, 6_000, 0),
+        )
+    )
+
+    assert "Prompt caching on." in section
+    assert "input 3.30, cache write 4.125, cache read 0.33, output 16.50" in section
+    # (36,000 x 3.30 + 3,600 x 16.50 + 2,000 x 4.125 + 18,000 x 0.33) / 1M / 3 claims
+    assert "| cost per claim, measured | $0.064130 |" in section
+    # + 2 claims that read the 2,000-token prefix x (4.125 - 0.33) / 1M / 3 claims
+    assert "| cost per claim, cold | $0.069190 |" in section
+    # 18,000 of 56,000
+    assert "| input read from the cache | 32.1% |" in section
+    assert "| input (uncached) | 36000 | 12000 |" in section
+    assert "| cache write | 2000 | 667 |" in section
+    assert "| cache read | 18000 | 6000 |" in section
+    assert "| output | 3600 | 1200 |" in section
+
+
+def test_a_claim_that_failed_before_reading_the_cache_adds_nothing_to_cold() -> None:
+    section = cost_section(priced_run(TokenUsage(10_000, 0, 4_000, 2_000), TokenUsage()))
+
+    # 10,000 x 3.30 + 2,000 x 4.125 + 4,000 x 0.33 = 42,570 / 1M / 2 claims
+    assert "| cost per claim, measured | $0.021285 |" in section
+    assert "| cost per claim, cold | $0.021285 |" in section
+
+
+def test_a_claim_that_wrote_the_cache_twice_does_not_raise_the_prefix_size() -> None:
+    section = cost_section(
+        priced_run(
+            TokenUsage(10_000, 0, 4_000, 2_000),
+            TokenUsage(10_000, 0, 2_000, 4_000),
+            TokenUsage(10_000, 0, 6_000, 0),
+        )
+    )
+
+    # (30,000 x 3.30 + 6,000 x 4.125 + 12,000 x 0.33) / 1M / 3 claims
+    assert "| cost per claim, measured | $0.042570 |" in section
+    # + 1 claim that read the 2,000-token prefix x (4.125 - 0.33) / 1M / 3 claims
+    assert "| cost per claim, cold | $0.045100 |" in section
+
+
+def test_cold_is_unknown_when_no_call_wrote_the_cache() -> None:
+    section = cost_section(priced_run(TokenUsage(10_000, 1_000, 4_000, 0)))
+
+    assert "| cost per claim, measured | $0.050820 |" in section
+    assert "| cost per claim, cold | n/a |" in section
+
+
+def test_a_run_without_prompt_caching() -> None:
+    section = cost_section(priced_run(TokenUsage(10_000, 1_000), prompt_cache=False))
+
+    assert "Prompt caching off." in section
+    assert "| cost per claim, measured | $0.049500 |" in section
+    assert "| cost per claim, cold | n/a |" in section
+    assert "| input read from the cache | 0.0% |" in section
+
+
+def test_a_run_without_usage_has_no_cost() -> None:
+    assert cost_section(mixed_run()).strip() == "n/a: the run recorded no token usage."
+
+
+def test_a_run_with_usage_for_only_some_cases_has_no_cost() -> None:
+    run = run_results(
+        result("D01", None, failure=NO_PROPOSAL, usage=TokenUsage(10_000, 1_000)),
+        result("D02", None, failure=NO_PROPOSAL),
+    )
+
+    assert cost_section(run).strip() == "n/a: the run recorded no token usage."
+
+
+def test_a_model_without_a_price_still_shows_its_tokens() -> None:
+    run = run_results(result("D01", None, failure=NO_PROPOSAL, usage=TokenUsage(10_000, 1_000)))
+
+    section = cost_section(run)
+
+    assert "No price for `eu.test-model` in `evals/extraction/pricing.py`." in section
+    assert "| cost per claim, measured | n/a |" in section
+    assert "| input (uncached) | 10000 | 10000 |" in section

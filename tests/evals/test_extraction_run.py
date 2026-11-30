@@ -178,7 +178,9 @@ async def test_metered_client_records_bedrock_usage(worker_settings: WorkerSetti
 def test_usage_cost_uses_the_model_price() -> None:
     usage = TokenUsage(input_tokens=1_000_000, output_tokens=100_000)
 
-    assert usage.cost(ModelPrice(Decimal(3), Decimal(15))) == Decimal("4.5")
+    price = ModelPrice(Decimal(3), Decimal(15), Decimal("3.75"), Decimal("0.3"))
+
+    assert usage.cost(price) == Decimal("4.5")
 
 
 def test_the_eval_model_has_a_price_and_an_unknown_one_fails() -> None:
