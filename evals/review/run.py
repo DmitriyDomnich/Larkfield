@@ -2,6 +2,7 @@ import logging
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
+from app.core.metrics import BedrockRunError, TokenUsage
 from app.review.agent import NoValidProposal, ReviewAgent, ValidProposal
 from app.review.claim_data import ClaimUnderReview
 from app.review.proposal import ReviewProposal
@@ -19,6 +20,7 @@ async def run_cases(
     model: str,
     case_set: CaseSetName = "dev",
     agent_placement: AgentPlacement = "in-process",
+    prompt_cache: bool = True,
 ) -> RunResults:
     """Review the cases one at a time in order; `history` is the one the agent's tools read"""
     started_at = datetime.now(UTC)
@@ -42,6 +44,7 @@ async def run_cases(
         model=model,
         case_set=case_set,
         agent_placement=agent_placement,
+        prompt_cache=prompt_cache,
         cases=results,
     )
 
@@ -56,6 +59,7 @@ async def review_case(agent: ReviewAgent, case_id: str, claim: ClaimUnderReview)
             proposal=None,
             retrieved_clauses=None,
             failure=f"error: {type(exc).__name__}",
+            usage=exc.usage if isinstance(exc, BedrockRunError) else TokenUsage(),
         )
     match outcome:
         case ValidProposal():
@@ -64,8 +68,13 @@ async def review_case(agent: ReviewAgent, case_id: str, claim: ClaimUnderReview)
                 proposal=ReviewProposal.model_validate(outcome.proposal.model_dump()),
                 retrieved_clauses=outcome.retrieved_clauses,
                 failure=None,
+                usage=outcome.usage,
             )
         case NoValidProposal(detail=detail):
             return CaseResult(
-                case_id=case_id, proposal=None, retrieved_clauses=None, failure=detail
+                case_id=case_id,
+                proposal=None,
+                retrieved_clauses=None,
+                failure=detail,
+                usage=outcome.usage,
             )

@@ -2,6 +2,7 @@ import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
+from app.core.metrics import TokenUsage
 from app.review.proposal import ReviewProposal, normalize_quote
 from evals.review.cases import load_cases
 from evals.review.results import CaseResult, RunResults
@@ -45,12 +46,14 @@ def result(
     review: ReviewProposal | None,
     retrieved: Sequence[str] | None = None,
     failure: str | None = None,
+    usage: TokenUsage | None = None,
 ) -> CaseResult:
     return CaseResult(
         case_id=case_id,
         proposal=review,
         retrieved_clauses=list(retrieved) if retrieved is not None else None,
         failure=failure,
+        usage=usage,
     )
 
 

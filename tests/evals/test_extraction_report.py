@@ -17,7 +17,12 @@ INFO = RunInfo(datetime(2026, 11, 5, 14, 2, tzinfo=UTC), "eu.model", 4, Decimal(
 LABELS = {"D01": expense("D01"), "D02": expense("D02")}
 
 
-PRICE = ModelPrice(input_per_mtok=Decimal(3), output_per_mtok=Decimal(15))
+PRICE = ModelPrice(
+    input_per_mtok=Decimal(3),
+    output_per_mtok=Decimal(15),
+    cache_write_per_mtok=Decimal("3.75"),
+    cache_read_per_mtok=Decimal("0.3"),
+)
 
 
 def extracted(
