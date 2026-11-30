@@ -4,7 +4,7 @@ from decimal import Decimal
 from app.review.models import Decision
 from evals.extraction.report import format_usd
 from evals.review.cases import CASE_SETS
-from evals.review.cost import RunCost, run_cost
+from evals.review.cost import RunCost, cases_with_unknown_tokens, run_cost
 from evals.review.results import RunResults
 from evals.review.scoring import CaseScore, Ratio, RunScore
 
@@ -48,7 +48,10 @@ def cost_section(results: RunResults) -> list[str]:
     lines = ["## Cost", ""]
     cost = run_cost(results)
     if cost is None:
-        return [*lines, "n/a: the run recorded no token usage."]
+        if all(case.usage is None for case in results.cases):
+            return [*lines, "n/a: the run recorded no token usage."]
+        unknown = ", ".join(cases_with_unknown_tokens(results))
+        return [*lines, f"n/a: the tokens of {unknown} are unknown."]
     lines += [f"Prompt caching {'on' if results.prompt_cache else 'off'}.", ""]
     if cost.price is None:
         lines += [f"No price for `{results.model}` in `evals/extraction/pricing.py`.", ""]
@@ -86,10 +89,10 @@ def percent_cell(share: float | None) -> str:
 
 def token_table(cost: RunCost) -> list[str]:
     totals = {
-        "input (uncached)": cost.tokens.input_tokens,
-        "cache write": cost.tokens.cache_write_tokens,
-        "cache read": cost.tokens.cache_read_tokens,
-        "output": cost.tokens.output_tokens,
+        "input (uncached)": cost.tokens.input,
+        "cache write": cost.tokens.cache_write,
+        "cache read": cost.tokens.cache_read,
+        "output": cost.tokens.output,
     }
     return [
         "| Tokens | Total | Per claim |",

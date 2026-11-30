@@ -1,6 +1,6 @@
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, TypeAdapter
+from pydantic import BaseModel, BeforeValidator, Field, TypeAdapter
 
 from app.core.metrics import TokenUsage
 from app.review.claim_data import ClaimUnderReview
@@ -14,8 +14,14 @@ class ReviewRequest(BaseModel):
     training_claims: list[TrainingClaim]
 
 
+def _unreported_cache_tokens_are_unknown(usage: Any) -> Any:
+    if not isinstance(usage, dict):
+        return usage
+    return {"cache_read_tokens": None, "cache_write_tokens": None} | usage
+
+
 class RuntimeResponse(BaseModel):
-    usage: TokenUsage
+    usage: Annotated[TokenUsage, BeforeValidator(_unreported_cache_tokens_are_unknown)]
 
 
 class ProposalResponse(RuntimeResponse):

@@ -22,7 +22,10 @@ the tests still fail when the code is wrong.
 - No AWS commands and no live Bedrock runs (`make test-live`, `make eval-*`).
 
 ## 1. Scope
-- Uncommitted changes: base is `HEAD`. Clean tree: base is the merge base with `dev` (the whole branch).
+- Uncommitted changes: base is `HEAD`. Clean tree: base is where this ticket's branch started: its
+  merge base with `origin/dev` or with the previous ticket's branch, whichever is nearer (local `dev`
+  may be many tickets behind). `git log --oneline <base>..HEAD` must list only this ticket's commits;
+  if it lists others, stop and ask the developer for the base.
 - The change is `git diff <base>` plus untracked files (`git ls-files -o --exclude-standard`). Read
   all of it, in parts if the output is cut off.
 - From `specs/TNN-*.md`, list the acceptance criteria the change covers and their "Tested by" files.
