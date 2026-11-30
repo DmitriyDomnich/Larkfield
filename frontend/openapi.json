@@ -94,6 +94,37 @@
         ]
       }
     },
+    "/reviewers": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "List the reviewers a claim can be assigned to",
+        "description": "Employees and reviewers. Every reviewer but the caller, sorted by email.",
+        "operationId": "list_reviewers_reviewers_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/UserRead"
+                  },
+                  "type": "array",
+                  "title": "Response List Reviewers Reviewers Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/users/{sub}/role": {
       "put": {
         "tags": [
@@ -222,7 +253,7 @@
           "claims"
         ],
         "summary": "List claims",
-        "description": "Employees see their own claims, reviewers all claims; newest first. `submitted_after` (inclusive) and `submitted_before` (exclusive) need a time zone.",
+        "description": "Employees see their own claims; reviewers also the claims assigned to them and those with no reviewer. Newest first. `submitted_after` (inclusive) and `submitted_before` (exclusive) need a time zone.",
         "operationId": "list_claims_claims_get",
         "security": [
           {

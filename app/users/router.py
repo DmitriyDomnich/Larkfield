@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.auth.cognito import UserDirectory, UserNotFoundError
 from app.auth.dependencies import (
+    ClaimsUser,
     CurrentUser,
     CurrentUserDep,
     get_user_directory,
@@ -16,6 +17,7 @@ from app.users.schemas import MeResponse, RoleResponse, RoleUpdate, UserRead
 from app.users.service import (
     RoleNotAssignableError,
     SelfRoleChangeError,
+    list_assignable_reviewers,
     list_claim_submitters,
     set_role,
 )
@@ -44,6 +46,17 @@ async def me(user: CurrentUserDep, directory: DirectoryDep) -> MeResponse:
 async def list_users(directory: DirectoryDep) -> list[UserRead]:
     users = await list_claim_submitters(directory)
     return [UserRead(sub=user.sub, email=user.email) for user in users]
+
+
+@router.get(
+    "/reviewers",
+    response_model=list[UserRead],
+    summary="List the reviewers a claim can be assigned to",
+    description="Employees and reviewers. Every reviewer but the caller, sorted by email.",
+)
+async def list_reviewers(user: ClaimsUser, directory: DirectoryDep) -> list[UserRead]:
+    reviewers = await list_assignable_reviewers(directory, user)
+    return [UserRead(sub=reviewer.sub, email=reviewer.email) for reviewer in reviewers]
 
 
 @router.put("/users/{sub}/role", response_model=RoleResponse)

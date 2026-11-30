@@ -61,6 +61,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/reviewers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the reviewers a claim can be assigned to
+         * @description Employees and reviewers. Every reviewer but the caller, sorted by email.
+         */
+        get: operations["list_reviewers_reviewers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/users/{sub}/role": {
         parameters: {
             query?: never;
@@ -87,7 +107,7 @@ export interface paths {
         };
         /**
          * List claims
-         * @description Employees see their own claims, reviewers all claims; newest first. `submitted_after` (inclusive) and `submitted_before` (exclusive) need a time zone.
+         * @description Employees see their own claims; reviewers also the claims assigned to them and those with no reviewer. Newest first. `submitted_after` (inclusive) and `submitted_before` (exclusive) need a time zone.
          */
         get: operations["list_claims_claims_get"];
         put?: never;
@@ -725,6 +745,26 @@ export interface operations {
         };
     };
     list_users_users_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserRead"][];
+                };
+            };
+        };
+    };
+    list_reviewers_reviewers_get: {
         parameters: {
             query?: never;
             header?: never;

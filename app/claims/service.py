@@ -1,7 +1,7 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import ColumnElement, Select, func, select, update
+from sqlalchemy import ColumnElement, Select, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -74,9 +74,15 @@ async def transition(
         raise ConcurrentTransitionError(claim_id)
 
 
-def _visible_to(user: CurrentUser) -> list[ColumnElement[bool]]:
-    """Reviewers see every claim; anyone else only their own"""
-    return [] if user.role is Role.REVIEWER else [Claim.employee_sub == user.sub]
+def visible_to(user: CurrentUser) -> ColumnElement[bool]:
+    """Everyone sees their own claims; reviewers also those assigned to them or to nobody"""
+    if user.role is not Role.REVIEWER:
+        return Claim.employee_sub == user.sub
+    return or_(
+        Claim.employee_sub == user.sub,
+        Claim.reviewer_sub == user.sub,
+        Claim.reviewer_sub.is_(None),
+    )
 
 
 def _with_document() -> Select[Claim]:
@@ -88,7 +94,7 @@ def _with_document() -> Select[Claim]:
 
 
 async def get_claim(session: AsyncSession, user: CurrentUser, claim_id: uuid.UUID) -> Claim:
-    claim = await session.scalar(_with_document().where(Claim.id == claim_id, *_visible_to(user)))
+    claim = await session.scalar(_with_document().where(Claim.id == claim_id, visible_to(user)))
     if claim is None:
         raise ClaimNotFoundError(claim_id)
     return claim
@@ -97,7 +103,7 @@ async def get_claim(session: AsyncSession, user: CurrentUser, claim_id: uuid.UUI
 async def list_claims(
     session: AsyncSession, user: CurrentUser, query: ClaimListQuery
 ) -> tuple[list[Claim], int]:
-    filters = _visible_to(user)
+    filters = [visible_to(user)]
     if query.status:
         filters.append(Claim.status.in_(query.status))
     if query.submitted_after is not None:

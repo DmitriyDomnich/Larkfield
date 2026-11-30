@@ -159,3 +159,27 @@ def test_only_reviewers_list_users(
     assert client.get("/users", headers=bearer(settings, groups=groups)).status_code == 403
     assert client.get("/users").status_code == 401
     assert directory.listed_roles == []
+
+
+@pytest.mark.parametrize("groups", [["employee"], ["reviewer"]], ids=["employee", "reviewer"])
+def test_claim_submitters_list_the_other_reviewers_sorted_by_email(
+    client: TestClient, directory: FakeUserDirectory, settings: Settings, groups: list[str]
+) -> None:
+    response = client.get("/reviewers", headers=bearer(settings, sub="sub-m", groups=groups))
+
+    assert response.status_code == 200
+    assert response.json() == [
+        {"sub": "sub-a", "email": "Adam@example.com"},
+        {"sub": "sub-z", "email": "zoe@example.com"},
+    ]
+    assert directory.listed_roles == [Role.REVIEWER]
+
+
+def test_admins_do_not_list_reviewers(
+    client: TestClient, directory: FakeUserDirectory, settings: Settings
+) -> None:
+    admin = bearer(settings, sub="admin-1", groups=["admin"])
+
+    assert client.get("/reviewers", headers=admin).status_code == 403
+    assert client.get("/reviewers").status_code == 401
+    assert directory.listed_roles == []
