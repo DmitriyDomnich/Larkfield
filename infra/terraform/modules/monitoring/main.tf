@@ -86,11 +86,13 @@ resource "aws_cloudwatch_dashboard" "main" {
             view   = "timeSeries"
             # one row per metric: [namespace, name, dimension, value, options]
             metrics = concat(
-              [for stage in local.stages : [local.namespace, "BedrockInputTokens", "Stage", stage, { id = "${stage}_in", label = "${stage} input" }]],
+              [for stage in local.stages : [local.namespace, "BedrockInputTokens", "Stage", stage, { id = "${stage}_in", label = "${stage} input (uncached)" }]],
               [for stage in local.stages : [local.namespace, "BedrockOutputTokens", "Stage", stage, { id = "${stage}_out", label = "${stage} output" }]],
+              [[local.namespace, "BedrockCacheReadTokens", "Stage", "review", { label = "review cache read" }]],
+              [[local.namespace, "BedrockCacheWriteTokens", "Stage", "review", { label = "review cache write" }]],
               [[{
                 expression = join(" + ", flatten([for stage in local.stages : ["FILL(${stage}_in, 0)", "FILL(${stage}_out, 0)"]]))
-                label      = "both stages, input + output"
+                label      = "both stages, uncached input + output"
               }]],
             )
           }

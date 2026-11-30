@@ -23,8 +23,10 @@ from app.review.prompts import (
     GET_TRAINING_SPEND_TOOL,
     PROPOSAL_TOOL,
     SEARCH_POLICY_TOOL,
+    SYSTEM_PROMPT,
 )
 from tests.review.fakes import (
+    CACHED_SYSTEM_BLOCKS,
     EXPENSE_CLAUSES,
     FakeHistory,
     FakeRetriever,
@@ -42,6 +44,18 @@ IT_2_3 = PolicyChunk("IT2.3", "it-equipment-procurement-policy", "IT2.3 text", (
 SEARCH = (SEARCH_POLICY_TOOL, {"query": "lunch limit on a business trip"})
 APPROVE_D01 = proposal_input("approve", [("2.1", "lunch EUR 25, dinner EUR 45")])
 DUPLICATE_REASON = ("1.4", "the later claim is rejected")
+EARLIER_D01 = PossibleClaimDuplicate(
+    claim_id=uuid.uuid4(),
+    vendor_name="Brauhaus am Markt",
+    vendor_tax_id="DE123456789",
+    document_number="R-20481",
+    document_date=date(2026, 9, 3),
+    total=Decimal("18.50"),
+    currency="EUR",
+    status="in_review",
+    same_employee=True,
+    same_file=False,
+)
 
 
 def make_agent(
@@ -217,18 +231,7 @@ async def test_a_failing_claims_history_stops_the_review() -> None:
 
 async def test_a_duplicate_found_by_the_tool_can_be_named() -> None:
     """D17: same vendor, date and total as D01"""
-    earlier = PossibleClaimDuplicate(
-        claim_id=uuid.uuid4(),
-        vendor_name="Brauhaus am Markt",
-        vendor_tax_id="DE123456789",
-        document_number="R-20481",
-        document_date=date(2026, 9, 3),
-        total=Decimal("18.50"),
-        currency="EUR",
-        status="in_review",
-        same_employee=True,
-        same_file=False,
-    )
+    earlier = EARLIER_D01
     reject = proposal_input("reject", [DUPLICATE_REASON], duplicate_of=earlier.claim_id)
     agent, model = make_agent(
         (FIND_DUPLICATE_CLAIMS_TOOL, {}),
@@ -417,3 +420,66 @@ async def test_a_failing_model_call_reports_the_tokens_the_earlier_turns_spent()
 
     assert len(model.calls) == 2
     assert raised.value.usage == TokenUsage(10, 5)
+
+
+async def test_by_default_every_call_sends_the_system_prompt_with_the_cache_point_last() -> None:
+    agent, model = make_agent(SEARCH, (PROPOSAL_TOOL, APPROVE_D01))
+
+    await agent.review(claim_for_case("D01"))
+
+    assert [call.system_blocks for call in model.calls] == [CACHED_SYSTEM_BLOCKS] * 2
+
+
+async def test_without_prompt_cache_no_cache_point_is_sent() -> None:
+    model = ScriptedModel(SEARCH, (PROPOSAL_TOOL, APPROVE_D01))
+    agent = StrandsReviewAgent(
+        model,
+        MODEL_NAME,
+        FakeRetriever([kb_clause("2.1")]),
+        FakeHistory(),
+        max_turns=8,
+        max_proposal_attempts=2,
+        prompt_cache=False,
+    )
+
+    await agent.review(claim_for_case("D01"))
+
+    assert [call.system_blocks for call in model.calls] == [[{"text": SYSTEM_PROMPT}]] * 2
+
+
+async def test_the_tool_specs_are_the_same_for_claims_with_other_clauses_and_duplicates() -> None:
+    """the tools come before the cache point: a per-claim change would never hit the cache"""
+    reject = proposal_input("reject", [DUPLICATE_REASON], duplicate_of=EARLIER_D01.claim_id)
+    agent, model = make_agent(
+        SEARCH,
+        (PROPOSAL_TOOL, APPROVE_D01),
+        (FIND_DUPLICATE_CLAIMS_TOOL, {}),
+        (GET_CLAUSE_TOOL, {"clause_id": "1.4"}),
+        (PROPOSAL_TOOL, reject),
+        history=FakeHistory(duplicates=[EARLIER_D01]),
+    )
+
+    approved = await agent.review(claim_for_case("D01"))
+    rejected = await agent.review(claim_for_case("D17"))
+
+    assert isinstance(approved, ValidProposal)
+    assert isinstance(rejected, ValidProposal)
+    assert rejected.proposal.duplicate_of == EARLIER_D01.claim_id
+    first_spec = model.calls[0].tool_specs
+    assert len(first_spec) == 5
+    assert all(call.tool_specs == first_spec for call in model.calls[1:])
+
+
+async def test_the_cache_read_and_write_tokens_of_every_call_are_counted() -> None:
+    agent, model = make_agent(SEARCH, (PROPOSAL_TOOL, APPROVE_D01))
+    model.call_usage = {
+        "inputTokens": 10,
+        "outputTokens": 5,
+        "totalTokens": 2215,
+        "cacheReadInputTokens": 1500,
+        "cacheWriteInputTokens": 700,
+    }
+
+    outcome = await agent.review(claim_for_case("D01"))
+
+    assert outcome.usage == TokenUsage(20, 10, cache_read_tokens=3000, cache_write_tokens=1400)

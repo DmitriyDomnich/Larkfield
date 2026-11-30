@@ -19,10 +19,15 @@ class MetricStage(StrEnum):
 class TokenUsage:
     input_tokens: int = 0
     output_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
 
     def __add__(self, other: "TokenUsage") -> "TokenUsage":
         return TokenUsage(
-            self.input_tokens + other.input_tokens, self.output_tokens + other.output_tokens
+            self.input_tokens + other.input_tokens,
+            self.output_tokens + other.output_tokens,
+            self.cache_read_tokens + other.cache_read_tokens,
+            self.cache_write_tokens + other.cache_write_tokens,
         )
 
 
@@ -48,7 +53,12 @@ class ClaimMetrics:
         await self._emit(
             stage,
             claim_id,
-            {"BedrockInputTokens": usage.input_tokens, "BedrockOutputTokens": usage.output_tokens},
+            {
+                "BedrockInputTokens": usage.input_tokens,
+                "BedrockOutputTokens": usage.output_tokens,
+                "BedrockCacheReadTokens": usage.cache_read_tokens,
+                "BedrockCacheWriteTokens": usage.cache_write_tokens,
+            },
         )
 
     async def _emit(self, stage: MetricStage, claim_id: uuid.UUID, values: dict[str, int]) -> None:

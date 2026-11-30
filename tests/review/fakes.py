@@ -11,7 +11,8 @@ import boto3
 from botocore.response import StreamingBody
 from botocore.stub import Stubber
 from strands.models.model import Model
-from strands.types.content import ContentBlockStart, Messages
+from strands.types.content import ContentBlockStart, Messages, SystemContentBlock
+from strands.types.event_loop import Usage
 from strands.types.streaming import StreamEvent
 from strands.types.tools import ToolSpec
 
@@ -20,6 +21,7 @@ from app.review.agentcore.contract import RuntimeResponse
 from app.review.claim_data import ClaimUnderReview
 from app.review.claims_history import PossibleClaimDuplicate, TrainingClaim
 from app.review.policy import PolicyChunk
+from app.review.prompts import SYSTEM_PROMPT
 from app.review.queue import ReviewMessage
 from evals.retrieval.clause_files import clause_file_text
 from evals.retrieval.clauses import KB_DIR, parse_clauses
@@ -84,6 +86,8 @@ def proposal_input(
 
 Turn = str | tuple[str, dict[str, Any]]
 
+CACHED_SYSTEM_BLOCKS = [{"text": SYSTEM_PROMPT}, {"cachePoint": {"type": "default"}}]
+
 
 @dataclass
 class ModelCall:
@@ -91,14 +95,18 @@ class ModelCall:
     tool_names: list[str]
     tool_choice: Any
     system_prompt: str | None
+    system_blocks: list[SystemContentBlock]
+    tool_specs: list[ToolSpec]
 
 
 class ScriptedModel(Model):
-    """A Strands model that answers with preset turns: text, or (tool name, tool input)"""
+    """A Strands model that answers with preset turns: text, or (tool name, tool input);
+    every call reports `call_usage`"""
 
     def __init__(self, *turns: Turn) -> None:
         self.turns = list(turns)
         self.calls: list[ModelCall] = []
+        self.call_usage: Usage = {"inputTokens": 10, "outputTokens": 5, "totalTokens": 15}
 
     def update_config(self, **model_config: Any) -> None:
         pass
@@ -123,6 +131,8 @@ class ScriptedModel(Model):
                 tool_names=[spec["name"] for spec in tool_specs or []],
                 tool_choice=kwargs.get("tool_choice"),
                 system_prompt=system_prompt,
+                system_blocks=json.loads(json.dumps(kwargs.get("system_prompt_content") or [])),
+                tool_specs=json.loads(json.dumps(tool_specs or [])),
             )
         )
         if not self.turns:
@@ -143,7 +153,7 @@ class ScriptedModel(Model):
             yield {"messageStop": {"stopReason": "tool_use"}}
         yield {
             "metadata": {
-                "usage": {"inputTokens": 10, "outputTokens": 5, "totalTokens": 15},
+                "usage": self.call_usage,
                 "metrics": {"latencyMs": 1},
             }
         }
