@@ -14,10 +14,10 @@ from app.claims.models import Claim
 from app.claims.service import (
     ClaimNotFoundError,
     InvalidTransitionError,
+    filter_open_to_reviewer,
+    filter_visible_to,
     get_claim,
-    open_to_reviewer,
     transition,
-    visible_to,
 )
 from app.claims.status import ClaimStatus
 from app.notifications.queue import ClaimNotification, NotifiedStatus, build_notification
@@ -58,7 +58,7 @@ class InvalidCorrectionsError(Exception):
 async def decide_claim(
     session: AsyncSession, reviewer: CurrentUser, claim_id: uuid.UUID, data: DecisionCreate
 ) -> tuple[ReviewerDecision, ClaimNotification]:
-    claim = await _lock_claim(session, claim_id, visible_to(reviewer))
+    claim = await _lock_claim(session, claim_id, filter_visible_to(reviewer))
     if claim is None:
         raise ClaimNotFoundError(claim_id)
     if claim.employee_sub == reviewer.sub:
@@ -156,7 +156,7 @@ async def _find_viewable_duplicates(
     if not duplicate_ids:
         return set()
     viewable = await session.scalars(
-        select(Claim.id).where(Claim.id.in_(duplicate_ids), open_to_reviewer(reviewer))
+        select(Claim.id).where(Claim.id.in_(duplicate_ids), filter_open_to_reviewer(reviewer))
     )
     return set(viewable)
 

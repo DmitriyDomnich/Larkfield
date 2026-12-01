@@ -53,7 +53,7 @@ class ChatTranscripts(Protocol):
     async def load_conversation(self, claim_id: uuid.UUID) -> ChatConversation: ...
 
 
-def round_sort_key(round_number: int) -> str:
+def build_round_sort_key(round_number: int) -> str:
     return f"{ROUND_SORT_KEY_PREFIX}{round_number:03}"
 
 
@@ -78,15 +78,19 @@ class DynamoDbChatTranscripts:
             response = await asyncio.to_thread(
                 self._client.update_item,
                 TableName=self._table_name,
-                Key=_attributes({"claim_id": str(claim_id), "sk": QUESTION_COUNTER_SORT_KEY}),
+                Key=_serialize_attributes(
+                    {"claim_id": str(claim_id), "sk": QUESTION_COUNTER_SORT_KEY}
+                ),
                 UpdateExpression="ADD questions :one",
                 ConditionExpression="attribute_not_exists(questions) OR questions < :limit",
-                ExpressionAttributeValues=_attributes({":one": 1, ":limit": self._question_limit}),
+                ExpressionAttributeValues=_serialize_attributes(
+                    {":one": 1, ":limit": self._question_limit}
+                ),
                 ReturnValues="UPDATED_NEW",
             )
         except self._client.exceptions.ConditionalCheckFailedException as exc:
             raise ChatQuestionLimitReachedError(claim_id) from exc
-        return int(_values(response["Attributes"])["questions"])
+        return int(_deserialize_attributes(response["Attributes"])["questions"])
 
     async def store_question(
         self, claim_id: uuid.UUID, round_number: int, asked_by: str, question_text: str
@@ -104,10 +108,10 @@ class DynamoDbChatTranscripts:
         await asyncio.to_thread(
             self._client.put_item,
             TableName=self._table_name,
-            Item=_attributes(
+            Item=_serialize_attributes(
                 {
                     "claim_id": str(claim_id),
-                    "sk": round_sort_key(round_number),
+                    "sk": build_round_sort_key(round_number),
                     **chat_round.model_dump(mode="json", exclude={"number", "answer_quote_status"}),
                     "expires_at": int((asked_at + TRANSCRIPT_RETENTION).timestamp()),
                 }
@@ -126,13 +130,15 @@ class DynamoDbChatTranscripts:
         await asyncio.to_thread(
             self._client.update_item,
             TableName=self._table_name,
-            Key=_attributes({"claim_id": str(claim_id), "sk": round_sort_key(round_number)}),
+            Key=_serialize_attributes(
+                {"claim_id": str(claim_id), "sk": build_round_sort_key(round_number)}
+            ),
             UpdateExpression=(
                 "SET answer_blocks = :answer_blocks, answer_status = :answer_status, "
                 "answer_quote_status = :answer_quote_status, answer_updated_at = :now"
             ),
             ConditionExpression="answer_status = :streaming",
-            ExpressionAttributeValues=_attributes(
+            ExpressionAttributeValues=_serialize_attributes(
                 {
                     ":answer_blocks": [block.model_dump(mode="json") for block in answer_blocks],
                     ":answer_status": answer_status.value,
@@ -152,14 +158,14 @@ class DynamoDbChatTranscripts:
             TableName=self._table_name,
             KeyConditionExpression="claim_id = :claim_id",
             FilterExpression="attribute_not_exists(expires_at) OR expires_at > :now",
-            ExpressionAttributeValues=_attributes(
+            ExpressionAttributeValues=_serialize_attributes(
                 {":claim_id": str(claim_id), ":now": int(now.timestamp())}
             ),
             ConsistentRead=True,
         )
         questions_used = 0
         rounds = []
-        for item in map(_values, response["Items"]):
+        for item in map(_deserialize_attributes, response["Items"]):
             if item["sk"] == QUESTION_COUNTER_SORT_KEY:
                 questions_used = int(item["questions"])
             else:
@@ -176,9 +182,9 @@ def _read_round(item: Mapping[str, Any], now: datetime) -> ChatRound:
     return chat_round
 
 
-def _attributes(values: Mapping[str, Any]) -> dict[str, Any]:
+def _serialize_attributes(values: Mapping[str, Any]) -> dict[str, Any]:
     return {name: _serializer.serialize(value) for name, value in values.items()}
 
 
-def _values(attributes: Mapping[str, Any]) -> dict[str, Any]:
+def _deserialize_attributes(attributes: Mapping[str, Any]) -> dict[str, Any]:
     return {name: _deserializer.deserialize(value) for name, value in attributes.items()}
