@@ -48,3 +48,11 @@ class ChatRound(BaseModel):
 class ChatConversation(BaseModel):
     questions_used: int
     rounds: list[ChatRound] = Field(description="In the order they were asked")
+
+
+def add_answer_block(answer_blocks: list[ChatAnswerBlock], block: ChatAnswerBlock) -> None:
+    last = answer_blocks[-1] if answer_blocks else None
+    if isinstance(last, ChatAnswerTextBlock) and isinstance(block, ChatAnswerTextBlock):
+        last.text += block.text
+    else:
+        answer_blocks.append(block.model_copy())

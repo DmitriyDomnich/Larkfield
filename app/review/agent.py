@@ -101,8 +101,8 @@ class StrandsReviewAgent:
                 limits=self._limits,  # type: ignore[arg-type]
             )
         except Exception as exc:
-            raise BedrockRunError(_spent_tokens(agent)) from exc
-        usage = _spent_tokens(agent)
+            raise BedrockRunError(get_spent_tokens(agent)) from exc
+        usage = get_spent_tokens(agent)
         if run.failure is not None:
             raise ToolFailedError(usage) from run.failure
         if not isinstance(result.structured_output, ReviewProposal):
@@ -112,7 +112,7 @@ class StrandsReviewAgent:
         )
 
 
-def _spent_tokens(agent: Agent) -> TokenUsage:
+def get_spent_tokens(agent: Agent) -> TokenUsage:
     accumulated = agent.event_loop_metrics.accumulated_usage
     return TokenUsage(
         accumulated["inputTokens"],

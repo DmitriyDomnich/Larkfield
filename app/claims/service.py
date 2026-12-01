@@ -80,15 +80,15 @@ async def transition(
         raise ConcurrentTransitionError(claim_id)
 
 
-def open_to_reviewer(reviewer: CurrentUser) -> ColumnElement[bool]:
+def filter_open_to_reviewer(reviewer: CurrentUser) -> ColumnElement[bool]:
     return or_(Claim.reviewer_sub == reviewer.sub, Claim.reviewer_sub.is_(None))
 
 
-def visible_to(user: CurrentUser) -> ColumnElement[bool]:
+def filter_visible_to(user: CurrentUser) -> ColumnElement[bool]:
     """Everyone sees their own claims; reviewers also those assigned to them or to nobody"""
     if user.role is not Role.REVIEWER:
         return Claim.employee_sub == user.sub
-    return or_(Claim.employee_sub == user.sub, open_to_reviewer(user))
+    return or_(Claim.employee_sub == user.sub, filter_open_to_reviewer(user))
 
 
 def _with_document() -> Select[Claim]:
@@ -100,7 +100,9 @@ def _with_document() -> Select[Claim]:
 
 
 async def get_claim(session: AsyncSession, user: CurrentUser, claim_id: uuid.UUID) -> Claim:
-    claim = await session.scalar(_with_document().where(Claim.id == claim_id, visible_to(user)))
+    claim = await session.scalar(
+        _with_document().where(Claim.id == claim_id, filter_visible_to(user))
+    )
     if claim is None:
         raise ClaimNotFoundError(claim_id)
     return claim
@@ -109,7 +111,7 @@ async def get_claim(session: AsyncSession, user: CurrentUser, claim_id: uuid.UUI
 async def list_claims(
     session: AsyncSession, user: CurrentUser, query: ClaimListQuery
 ) -> tuple[list[Claim], int]:
-    filters = [visible_to(user)]
+    filters = [filter_visible_to(user)]
     if query.status:
         filters.append(Claim.status.in_(query.status))
     if query.submitted_after is not None:

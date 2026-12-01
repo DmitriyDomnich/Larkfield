@@ -114,6 +114,13 @@ again on the claim as it is now."""
 
 
 def claim_message(claim: ClaimUnderReview) -> str:
+    intro = "Review this claim."
+    if claim.answered_requests:
+        intro += ANSWERED_REQUESTS_NOTE
+    return f"{intro}\n{build_claim_data_block(claim)}"
+
+
+def build_claim_data_block(claim: ClaimUnderReview) -> str:
     data = {
         "purpose": claim.purpose,
         "attendees": claim.attendees,
@@ -123,7 +130,6 @@ def claim_message(claim: ClaimUnderReview) -> str:
         "document": claim.expense.model_dump(mode="json"),
         "extraction_warnings": [warning.get("message") for warning in claim.warnings],
     }
-    intro = "Review this claim."
     if claim.answered_requests:
         data["answered_requests"] = [
             {
@@ -133,8 +139,7 @@ def claim_message(claim: ClaimUnderReview) -> str:
             }
             for request in claim.answered_requests
         ]
-        intro += ANSWERED_REQUESTS_NOTE
-    return f"{intro}\n<{CLAIM_DATA_TAG}>\n{untrusted_json(data)}\n</{CLAIM_DATA_TAG}>"
+    return f"<{CLAIM_DATA_TAG}>\n{untrusted_json(data)}\n</{CLAIM_DATA_TAG}>"
 
 
 def untrusted_json(data: Any) -> str:
