@@ -20,6 +20,7 @@ describe("ProposalPanel", () => {
           decision: "needs_info",
           missing_information: ["The names and companies of all attendees"],
           duplicate_of: "88888888-8888-4888-8888-888888888888",
+          duplicate_viewable: true,
         }),
       }),
     ]);
@@ -35,6 +36,26 @@ describe("ProposalPanel", () => {
       "href",
       "/review/claim?id=88888888-8888-4888-8888-888888888888",
     );
+  });
+
+  it("names a duplicate assigned to another reviewer without linking to it", async () => {
+    mockReview([
+      makeRound({
+        proposal: makeProposal({
+          duplicate_of: "88888888-8888-4888-8888-888888888888",
+          duplicate_viewable: false,
+        }),
+      }),
+    ]);
+
+    renderWithClient(<ProposalPanel claim={makeClaim()} />);
+
+    expect(
+      await screen.findByText(
+        "Possible duplicate of claim 88888888-8888-4888-8888-888888888888, assigned to another reviewer",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 
   it("says which corrected fields the proposal did not see", async () => {

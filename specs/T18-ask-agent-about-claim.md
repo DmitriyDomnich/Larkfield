@@ -116,7 +116,7 @@ Run by `/e2e T18` on the local stack (API, frontend, both workers, DynamoDB Loca
 
 - [x] 1. `claims.reviewer_sub` (migration), reviewer visibility on every claim read and on the decision, `GET /reviewers` — AC 8 — `add the claim's reviewer, show a reviewer only their own, assigned and unassigned claims, add the reviewers endpoint`
 - [x] 2. `reviewer_sub` required and checked in `POST /claims`, the Reviewer select on the claim form — AC 8 — `require a reviewer when a claim is submitted, add the reviewer select to the claim form`
-- [ ] 3. `duplicate_viewable` in the review history, text instead of a link in the proposal panel — AC 8 — `link a possible duplicate only when the reviewer may open it`
+- [x] 3. `duplicate_viewable` in the review history, text instead of a link in the proposal panel — AC 8 — `link a possible duplicate only when the reviewer may open it`
 - [ ] 4. Chat settings, DynamoDB Local (compose, CI, `make chat-table`), the transcript table: question counter, exchanges, conversation query, expiry filter — AC 6, 7 — `add the chat settings, dynamodb local and the chat transcripts with the question limit per claim`
 - [ ] 5. The chat prompt, the quote line check and `backing`, the streaming chat agent with the two policy tools — AC 2, 3, 5 — `add the chat agent with its prompt, the policy tools and the quote check`
 - [ ] 6. The two chat routes, the SSE events, the answer task that outlives its connection, shutdown, the token metric line — AC 1, 2, 4, 6, 7 — `add the chat endpoints that stream an answer as server-sent events and store it while it grows`

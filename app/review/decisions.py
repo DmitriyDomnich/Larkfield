@@ -1,5 +1,6 @@
 import logging
 import uuid
+from collections.abc import Iterable
 from typing import Any
 
 from pydantic import ValidationError
@@ -14,6 +15,7 @@ from app.claims.service import (
     ClaimNotFoundError,
     InvalidTransitionError,
     get_claim,
+    open_to_reviewer,
     transition,
     visible_to,
 )
@@ -119,26 +121,44 @@ async def get_claim_review(
     session: AsyncSession, user: CurrentUser, claim_id: uuid.UUID
 ) -> ClaimReview:
     claim = await get_claim(session, user, claim_id)  # 404 unless the user may see the claim
-    proposals = await session.scalars(
+    scalars = await session.scalars(
         select(Proposal)
         .where(Proposal.claim_id == claim_id)
         .options(selectinload(Proposal.reviewer_decision).selectinload(ReviewerDecision.answer))
         .order_by(Proposal.created_at.desc(), Proposal.id.desc())
     )
+    proposals = scalars.all()
     shows_proposals = user.role is Role.REVIEWER and claim.employee_sub != user.sub
+    viewable_duplicates = (
+        await _find_viewable_duplicates(session, user, proposals) if shows_proposals else set()
+    )
     rounds = []
     for proposal in proposals:
         decision = proposal.reviewer_decision
         answer = decision.answer if decision else None
+        proposal_read = ProposalRead.model_validate(proposal)
+        proposal_read.duplicate_viewable = proposal.duplicate_of in viewable_duplicates
         rounds.append(
             ReviewRound(
                 proposal_id=proposal.id,
-                proposal=ProposalRead.model_validate(proposal) if shows_proposals else None,
+                proposal=proposal_read if shows_proposals else None,
                 decision=ReviewerDecisionRead.model_validate(decision) if decision else None,
                 answer=AnswerRead.model_validate(answer) if answer else None,
             )
         )
     return ClaimReview(claim_id=claim_id, rounds=rounds)
+
+
+async def _find_viewable_duplicates(
+    session: AsyncSession, reviewer: CurrentUser, proposals: Iterable[Proposal]
+) -> set[uuid.UUID]:
+    duplicate_ids = {proposal.duplicate_of for proposal in proposals if proposal.duplicate_of}
+    if not duplicate_ids:
+        return set()
+    viewable = await session.scalars(
+        select(Claim.id).where(Claim.id.in_(duplicate_ids), open_to_reviewer(reviewer))
+    )
+    return set(viewable)
 
 
 async def _check_corrections(
