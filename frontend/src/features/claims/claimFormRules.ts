@@ -45,6 +45,10 @@ export function getPreapprovalProblem(preapprovalRef: string): string | null {
   return ref && !PREAPPROVAL_REF.test(ref) ? "Use the format PA-2026-114." : null;
 }
 
+export function getReviewerProblem(reviewerSub: string): string | null {
+  return reviewerSub ? null : "Choose a reviewer.";
+}
+
 export function getAnswerProblem(message: string): string | null {
   const { length } = message.trim();
   return length === 0 || length > MAX_ANSWER_LENGTH

@@ -19,10 +19,12 @@ from app.claims.service import (
     ClaimNotFoundError,
     FileNotAvailableError,
     InvalidTransitionError,
+    ReviewerNotAssignableError,
 )
 from app.claims.storage import ObjectStorage, get_storage
 from app.core.config import Settings, get_settings
 from app.core.db import SessionDep
+from app.users.router import DirectoryDep
 
 
 class ErrorDetail(BaseModel):
@@ -56,6 +58,7 @@ def claim_not_found() -> HTTPException:
     response_model=ClaimCreated,
     summary="Submit a claim",
     description=(
+        "`reviewer_sub` is the reviewer who decides the claim, one of `GET /reviewers`. "
         "Creates the claim in `pending_upload` and returns a presigned S3 form. Upload the file "
         "to `upload.url` as multipart/form-data with every entry of `upload.fields` before the "
         "file. The upload starts processing by itself: poll `GET /claims/{id}` to follow the "
@@ -68,9 +71,18 @@ async def create_claim(
     user: ClaimsUser,
     session: SessionDep,
     storage: StorageDep,
+    directory: DirectoryDep,
     settings: SettingsDep,
 ) -> ClaimCreated:
-    claim, upload = await service.create_claim(session, storage, settings, user, body)
+    try:
+        claim, upload = await service.create_claim(
+            session, storage, directory, settings, user, body
+        )
+    except ReviewerNotAssignableError:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "This reviewer cannot review the claim. Choose another reviewer.",
+        ) from None
     return ClaimCreated(claim=ClaimRead.model_validate(claim), upload=upload)
 
 

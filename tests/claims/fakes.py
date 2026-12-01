@@ -1,5 +1,9 @@
-"""An in-memory documents bucket and auth headers for the claims tests."""
+"""An in-memory documents bucket and user directory, and auth headers for the claims tests."""
 
+from collections.abc import Iterable
+
+from app.auth.cognito import DirectoryUser
+from app.auth.roles import Role
 from app.claims.storage import PresignedPost
 from app.core.config import Settings
 from tests.tokens import make_token
@@ -66,6 +70,21 @@ class FakeStorage:
         self.deleted.append(key)
 
 
+class FakeReviewerDirectory:
+    """reviewer-1 and reviewer-2 are reviewers, user-1 and user-2 employees"""
+
+    def __init__(self) -> None:
+        self.subs = {
+            Role.EMPLOYEE: ["user-1", "user-2"],
+            Role.REVIEWER: ["reviewer-1", "reviewer-2"],
+        }
+
+    async def list_users_in_roles(self, roles: Iterable[Role]) -> list[DirectoryUser]:
+        return [
+            DirectoryUser(sub, f"{sub}@example.com") for role in roles for sub in self.subs[role]
+        ]
+
+
 def auth(settings: Settings, sub: str = "user-1", role: str = "employee") -> dict[str, str]:
     return {"Authorization": f"Bearer {make_token(settings, sub=sub, groups=[role])}"}
 
@@ -75,5 +94,6 @@ def claim_body(content_type: str = "application/pdf", size_bytes: int = 1000) ->
         "purpose": "Lunch during client workshop trip to Hamburg, project Orion",
         "attendees": [],
         "preapproval_ref": None,
+        "reviewer_sub": "reviewer-1",
         "file": {"filename": "receipt.pdf", "content_type": content_type, "size_bytes": size_bytes},
     }

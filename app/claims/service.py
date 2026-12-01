@@ -6,6 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.auth.cognito import UserDirectory
 from app.auth.dependencies import CurrentUser
 from app.auth.roles import Role
 from app.claims.files import (
@@ -20,6 +21,7 @@ from app.claims.schemas import ClaimCreate, ClaimListQuery, FileLink, UploadForm
 from app.claims.status import ClaimStatus
 from app.claims.storage import ObjectStorage
 from app.core.config import Settings
+from app.users.service import list_assignable_reviewers
 
 
 class ClaimNotFoundError(Exception):
@@ -35,6 +37,10 @@ class InvalidTransitionError(Exception):
 
 class ConcurrentTransitionError(Exception):
     """The status changed between reading it and updating it."""
+
+
+class ReviewerNotAssignableError(Exception):
+    """The chosen reviewer is the submitter or not in the reviewer group."""
 
 
 class FileNotAvailableError(Exception):
@@ -127,13 +133,19 @@ async def list_claims(
 async def create_claim(
     session: AsyncSession,
     storage: ObjectStorage,
+    directory: UserDirectory,
     settings: Settings,
     user: CurrentUser,
     data: ClaimCreate,
 ) -> tuple[Claim, UploadForm]:
     """Create a claim in pending_upload and a form the browser uploads its file to S3 with."""
+    assignable_reviewers = await list_assignable_reviewers(directory, user)
+    if all(reviewer.sub != data.reviewer_sub for reviewer in assignable_reviewers):
+        raise ReviewerNotAssignableError(data.reviewer_sub)
+
     claim = Claim(
         employee_sub=user.sub,
+        reviewer_sub=data.reviewer_sub,
         purpose=data.purpose,
         attendees=[attendee.model_dump() for attendee in data.attendees],
         preapproval_ref=data.preapproval_ref,
