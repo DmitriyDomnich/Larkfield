@@ -15,6 +15,12 @@ services:
       timeout: 3s
       retries: 15
 
+  dynamodb:
+    image: amazon/dynamodb-local:3.3.2
+    command: ["-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb"]
+    ports:
+      - "8001:8000"
+
   api:
     build: .
     environment:
@@ -29,6 +35,11 @@ services:
       DOCUMENTS_BUCKET: ${DOCUMENTS_BUCKET:?set DOCUMENTS_BUCKET in .env}
       REVIEW_QUEUE_URL: ${REVIEW_QUEUE_URL:?set REVIEW_QUEUE_URL in .env}
       NOTIFICATION_QUEUE_URL: ${NOTIFICATION_QUEUE_URL:?set NOTIFICATION_QUEUE_URL in .env}
+      REVIEW_MODEL_ID: ${REVIEW_MODEL_ID:?set REVIEW_MODEL_ID in .env}
+      POLICY_KB_ID: ${POLICY_KB_ID:?set POLICY_KB_ID in .env}
+      CHAT_TABLE_NAME: ${CHAT_TABLE_NAME:?set CHAT_TABLE_NAME in .env}
+      CHAT_QUESTION_LIMIT: ${CHAT_QUESTION_LIMIT:-10}
+      DYNAMODB_ENDPOINT_URL: http://dynamodb:8000
       FRONTEND_ORIGINS: ${FRONTEND_ORIGINS:-[]}
       AWS_PROFILE: ${AWS_PROFILE:?set AWS_PROFILE in .env}  # needed locally for user role changes and S3 documents
     ports:
@@ -42,6 +53,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      dynamodb:
+        condition: service_started
 
   extraction-worker:
     build: .
