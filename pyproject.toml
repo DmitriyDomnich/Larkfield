@@ -20,7 +20,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "boto3-stubs[bedrock-agent-runtime,bedrock-agentcore,bedrock-runtime,cognito-idp,s3,sesv2,sqs]>=1.43.119",
+    "boto3-stubs[bedrock-agent-runtime,bedrock-agentcore,bedrock-runtime,cognito-idp,dynamodb,s3,sesv2,sqs]>=1.43.119",
     "httpx2>=2.16.0",
     "mypy>=2.4.0",
     "pytest>=9.1.1",
@@ -60,7 +60,7 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
-markers = ["integration: needs a real PostgreSQL (DATABASE_URL)"]
+markers = ["integration: needs a real PostgreSQL (DATABASE_URL) or DynamoDB Local"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 

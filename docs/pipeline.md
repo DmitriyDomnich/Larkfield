@@ -35,7 +35,7 @@ commit is checked again before it ships. All jobs run in parallel and none touch
 
 | Step | What | Why | If it fails |
 |---|---|---|---|
-| `all tests with coverage` | every test, unit and `integration` (a PostgreSQL 17 service), coverage of `app` with `fail_under = 80` | the merge gate for behaviour | a test or the coverage floor failed: the output names which |
+| `all tests with coverage` | every test, unit and `integration` (PostgreSQL 17 and DynamoDB Local services), coverage of `app` with `fail_under = 80` | the merge gate for behaviour | a test or the coverage floor failed: the output names which |
 
 ### `evals`
 

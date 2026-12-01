@@ -1,6 +1,6 @@
-.PHONY: up down logs extraction-worker review-worker migrate revision lint fmt typecheck test test-unit check eval-docs eval-extraction eval-retrieval eval-review kb-build openapi
+.PHONY: up down logs extraction-worker review-worker migrate chat-table revision lint fmt typecheck test test-unit check eval-docs eval-extraction eval-retrieval eval-review kb-build openapi
 
-up:          ## start backend + db
+up:
 	docker compose up --build -d
 
 down:
@@ -21,6 +21,9 @@ openapi:
 
 migrate:
 	uv run alembic upgrade head
+
+chat-table:  ## the chat table in DynamoDB Local
+	uv run python -m app.chat.local_table
 
 revision:    ## e.g. make revision m="add users"
 	uv run alembic revision --autogenerate -m "$(m)"

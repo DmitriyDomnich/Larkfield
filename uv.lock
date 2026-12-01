@@ -181,6 +181,9 @@ bedrock-runtime = [
 cognito-idp = [
     { name = "mypy-boto3-cognito-idp" },
 ]
+dynamodb = [
+    { name = "mypy-boto3-dynamodb" },
+]
 s3 = [
     { name = "mypy-boto3-s3" },
 ]
@@ -892,7 +895,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "boto3-stubs", extra = ["bedrock-agent-runtime", "bedrock-agentcore", "bedrock-runtime", "cognito-idp", "s3", "sesv2", "sqs"] },
+    { name = "boto3-stubs", extra = ["bedrock-agent-runtime", "bedrock-agentcore", "bedrock-runtime", "cognito-idp", "dynamodb", "s3", "sesv2", "sqs"] },
     { name = "httpx2" },
     { name = "mypy" },
     { name = "pytest" },
@@ -925,7 +928,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "boto3-stubs", extras = ["bedrock-agent-runtime", "bedrock-agentcore", "bedrock-runtime", "cognito-idp", "s3", "sesv2", "sqs"], specifier = ">=1.43.119" },
+    { name = "boto3-stubs", extras = ["bedrock-agent-runtime", "bedrock-agentcore", "bedrock-runtime", "cognito-idp", "dynamodb", "s3", "sesv2", "sqs"], specifier = ">=1.43.119" },
     { name = "httpx2", specifier = ">=2.16.0" },
     { name = "mypy", specifier = ">=2.4.0" },
     { name = "pytest", specifier = ">=9.1.1" },
@@ -1255,6 +1258,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/30/aa/92d39c3b291997cbaa10c98e567a2ad42ed9d5fd9bf1e1cdb011b14d2314/mypy_boto3_cognito_idp-1.43.108.tar.gz", hash = "sha256:7870f241049df1c807b10ac06d62fd751483802172435e297a36c897b7dee1de", size = 55876, upload-time = "2026-10-02T21:05:43.131Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/cc/15/167d0a33aea4d9b638f56d5b8c7bd88d1da3fcde52b0865ee7241ca3d4de/mypy_boto3_cognito_idp-1.43.108-py3-none-any.whl", hash = "sha256:63b728a83a520cce327aabb33f8a82fdf5e923a637d1b4240375979ba57fdfde", size = 62201, upload-time = "2026-10-02T21:05:40.87Z" },
+]
+
+[[package]]
+name = "mypy-boto3-dynamodb"
+version = "1.43.124"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/27/97/990eb2f1169f69aa1924fb3a0396108940a8fb40b08819e4a3d85807c90f/mypy_boto3_dynamodb-1.43.124.tar.gz", hash = "sha256:408cadce2d53a92ecb1e411981c1e18f9ff6ac01877865c3859e4f4495591293", size = 52892, upload-time = "2026-11-04T22:08:38.582Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/41/ce/9f06855739569527c317224c32d3242d10a6fc4f67bddc345e2d3a9a33d5/mypy_boto3_dynamodb-1.43.124-py3-none-any.whl", hash = "sha256:f6200ccf4b1e26b5165be50b166ed9e93670fccda0ddb54118fdfe5d934b922f", size = 63519, upload-time = "2026-11-04T22:08:34.517Z" },
 ]
 
 [[package]]
