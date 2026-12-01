@@ -75,14 +75,17 @@ function ProposalDetails({ proposal }: { proposal: ProposalRead }) {
           </ul>
         </div>
       )}
-      {proposal.duplicate_of && (
-        <p>
-          Possible duplicate of{" "}
-          <Link href={`/review/claim?id=${proposal.duplicate_of}`} className="underline">
-            this claim
-          </Link>
-        </p>
-      )}
+      {proposal.duplicate_of &&
+        (proposal.duplicate_viewable ? (
+          <p>
+            Possible duplicate of{" "}
+            <Link href={`/review/claim?id=${proposal.duplicate_of}`} className="underline">
+              this claim
+            </Link>
+          </p>
+        ) : (
+          <p>Possible duplicate of claim {proposal.duplicate_of}, assigned to another reviewer</p>
+        ))}
     </div>
   );
 }

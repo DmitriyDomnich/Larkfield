@@ -80,15 +80,15 @@ async def transition(
         raise ConcurrentTransitionError(claim_id)
 
 
+def open_to_reviewer(reviewer: CurrentUser) -> ColumnElement[bool]:
+    return or_(Claim.reviewer_sub == reviewer.sub, Claim.reviewer_sub.is_(None))
+
+
 def visible_to(user: CurrentUser) -> ColumnElement[bool]:
     """Everyone sees their own claims; reviewers also those assigned to them or to nobody"""
     if user.role is not Role.REVIEWER:
         return Claim.employee_sub == user.sub
-    return or_(
-        Claim.employee_sub == user.sub,
-        Claim.reviewer_sub == user.sub,
-        Claim.reviewer_sub.is_(None),
-    )
+    return or_(Claim.employee_sub == user.sub, open_to_reviewer(user))
 
 
 def _with_document() -> Select[Claim]:

@@ -78,6 +78,7 @@ export function makeProposal(changes: Partial<ProposalRead> = {}): ProposalRead 
     ],
     missing_information: [],
     duplicate_of: null,
+    duplicate_viewable: false,
     ai_model: "eu.anthropic.test-review-model",
     retrieved_clauses: ["3.1"],
     created_at: "2026-11-10T09:06:00Z",

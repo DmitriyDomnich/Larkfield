@@ -1943,6 +1943,12 @@
             ],
             "title": "Duplicate Of"
           },
+          "duplicate_viewable": {
+            "type": "boolean",
+            "title": "Duplicate Viewable",
+            "description": "The `duplicate_of` claim is assigned to the caller or to nobody",
+            "default": false
+          },
           "ai_model": {
             "type": "string",
             "title": "Ai Model"

@@ -572,6 +572,12 @@ export interface components {
             missing_information: string[];
             /** Duplicate Of */
             duplicate_of: string | null;
+            /**
+             * Duplicate Viewable
+             * @description The `duplicate_of` claim is assigned to the caller or to nobody
+             * @default false
+             */
+            duplicate_viewable: boolean;
             /** Ai Model */
             ai_model: string;
             /** Retrieved Clauses */
