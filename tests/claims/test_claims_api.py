@@ -5,10 +5,10 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from app.auth.dependencies import get_token_verifier
+from app.auth.dependencies import get_token_verifier, get_user_directory
 from app.claims.storage import get_storage
 from app.core.config import Settings
-from tests.claims.fakes import FakeStorage, auth, claim_body
+from tests.claims.fakes import FakeReviewerDirectory, FakeStorage, auth, claim_body
 from tests.tokens import make_verifier
 
 
@@ -17,6 +17,7 @@ def api(client: TestClient, settings: Settings) -> TestClient:
     overrides = client.app.dependency_overrides  # type: ignore[attr-defined]
     overrides[get_token_verifier] = lambda: make_verifier(settings)
     overrides[get_storage] = FakeStorage
+    overrides[get_user_directory] = FakeReviewerDirectory
     return client
 
 
@@ -33,6 +34,8 @@ def with_changes(**changes: Any) -> dict[str, Any]:
         pytest.param(with_changes(purpose="x" * 501), id="purpose-too-long"),
         pytest.param(with_changes(preapproval_ref="PA-26-114"), id="bad-preapproval-ref"),
         pytest.param(with_changes(attendees=[{"name": "A. Novak"}]), id="attendee-no-company"),
+        pytest.param(with_changes(reviewer_sub=None), id="no-reviewer"),
+        pytest.param(with_changes(reviewer_sub=""), id="empty-reviewer"),
         pytest.param(with_changes(status="approved"), id="client-sets-status"),
         pytest.param(with_changes(submitted_at="2026-01-01T00:00:00Z"), id="client-sets-date"),
         pytest.param(
@@ -47,6 +50,15 @@ def test_invalid_claim_is_422(api: TestClient, settings: Settings, body: dict[st
     response = api.post("/claims", json=body, headers=auth(settings))
 
     assert response.status_code == 422
+
+
+def test_a_claim_without_the_reviewer_field_is_422(api: TestClient, settings: Settings) -> None:
+    body = {name: value for name, value in claim_body().items() if name != "reviewer_sub"}
+
+    response = api.post("/claims", json=body, headers=auth(settings))
+
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", "reviewer_sub"]
 
 
 @pytest.mark.parametrize(

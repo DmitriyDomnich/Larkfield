@@ -113,7 +113,7 @@ export interface paths {
         put?: never;
         /**
          * Submit a claim
-         * @description Creates the claim in `pending_upload` and returns a presigned S3 form. Upload the file to `upload.url` as multipart/form-data with every entry of `upload.fields` before the file. The upload starts processing by itself: poll `GET /claims/{id}` to follow the status (`uploaded`, `extracting`, then `extracted` or `failed` with a reason).
+         * @description `reviewer_sub` is the reviewer who decides the claim, one of `GET /reviewers`. Creates the claim in `pending_upload` and returns a presigned S3 form. Upload the file to `upload.url` as multipart/form-data with every entry of `upload.fields` before the file. The upload starts processing by itself: poll `GET /claims/{id}` to follow the status (`uploaded`, `extracting`, then `extracted` or `failed` with a reason).
          */
         post: operations["create_claim_claims_post"];
         delete?: never;
@@ -296,6 +296,11 @@ export interface components {
             attendees: components["schemas"]["Attendee"][];
             /** Preapproval Ref */
             preapproval_ref?: string | null;
+            /**
+             * Reviewer Sub
+             * @description One of `GET /reviewers`
+             */
+            reviewer_sub: string;
             file: components["schemas"]["FileSpec"];
         };
         /** ClaimCreated */

@@ -69,7 +69,9 @@ def test_claim_is_what_the_api_accepts(case: dict[str, Any]) -> None:
         "size_bytes": path.stat().st_size,
     }
 
-    claim = ClaimCreate.model_validate({**case["claim"], "file": file})
+    claim = ClaimCreate.model_validate(
+        {**case["claim"], "reviewer_sub": "reviewer-1", "file": file}
+    )
 
     assert {attendee.name for attendee in claim.attendees} <= set(PEOPLE)
 

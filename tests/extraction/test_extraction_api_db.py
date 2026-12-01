@@ -9,14 +9,14 @@ from httpx2 import ASGITransport, AsyncClient
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.dependencies import get_token_verifier
+from app.auth.dependencies import get_token_verifier, get_user_directory
 from app.claims.models import Document
 from app.claims.storage import get_storage
 from app.core.config import Settings
 from app.core.db import get_session
 from app.extraction.models import Extraction
 from app.main import create_app
-from tests.claims.fakes import FakeStorage, auth, claim_body
+from tests.claims.fakes import FakeReviewerDirectory, FakeStorage, auth, claim_body
 from tests.extraction.fakes import label
 from tests.review.db import extracted_claim
 from tests.tokens import make_verifier
@@ -36,6 +36,7 @@ async def api(db_session: AsyncSession, settings: Settings) -> AsyncIterator[Asy
     app.dependency_overrides[get_session] = lambda: db_session
     app.dependency_overrides[get_token_verifier] = lambda: make_verifier(settings)
     app.dependency_overrides[get_storage] = FakeStorage
+    app.dependency_overrides[get_user_directory] = FakeReviewerDirectory
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         yield client
 

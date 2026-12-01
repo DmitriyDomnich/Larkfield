@@ -188,7 +188,7 @@
           "claims"
         ],
         "summary": "Submit a claim",
-        "description": "Creates the claim in `pending_upload` and returns a presigned S3 form. Upload the file to `upload.url` as multipart/form-data with every entry of `upload.fields` before the file. The upload starts processing by itself: poll `GET /claims/{id}` to follow the status (`uploaded`, `extracting`, then `extracted` or `failed` with a reason).",
+        "description": "`reviewer_sub` is the reviewer who decides the claim, one of `GET /reviewers`. Creates the claim in `pending_upload` and returns a presigned S3 form. Upload the file to `upload.url` as multipart/form-data with every entry of `upload.fields` before the file. The upload starts processing by itself: poll `GET /claims/{id}` to follow the status (`uploaded`, `extracting`, then `extracted` or `failed` with a reason).",
         "operationId": "create_claim_claims_post",
         "security": [
           {
@@ -1059,6 +1059,13 @@
             ],
             "title": "Preapproval Ref"
           },
+          "reviewer_sub": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Reviewer Sub",
+            "description": "One of `GET /reviewers`"
+          },
           "file": {
             "$ref": "#/components/schemas/FileSpec"
           }
@@ -1067,6 +1074,7 @@
         "type": "object",
         "required": [
           "purpose",
+          "reviewer_sub",
           "file"
         ],
         "title": "ClaimCreate"

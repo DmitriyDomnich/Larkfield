@@ -33,6 +33,9 @@ class ClaimCreate(BaseModel):
     preapproval_ref: Annotated[str, StringConstraints(pattern=r"^PA-[0-9]{4}-[0-9]{3}$")] | None = (
         None
     )
+    reviewer_sub: Annotated[str, StringConstraints(min_length=1, max_length=128)] = Field(
+        description="One of `GET /reviewers`"
+    )
     file: FileSpec
 
 
