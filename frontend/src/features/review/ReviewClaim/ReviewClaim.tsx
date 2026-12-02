@@ -1,15 +1,17 @@
 "use client";
 
-import { useSearchParams } from "next/navigation";
-import type { ReactNode } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, type ReactNode } from "react";
 
 import type { ClaimRead, ClaimStatus, Decision, ReviewRound } from "@/api/types";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { BackLink } from "@/components/widgets/BackLink/BackLink";
+import { LoadingSpinner } from "@/components/widgets/LoadingSpinner/LoadingSpinner";
 import { NotFoundNotice } from "@/components/widgets/NotFoundNotice/NotFoundNotice";
 import { QueryState } from "@/components/widgets/QueryState/QueryState";
 import { StatusBadge } from "@/components/widgets/StatusBadge/StatusBadge";
 import { useMe } from "@/features/auth/hooks/useMe";
+import { ChatPanel } from "@/features/chat/ChatPanel/ChatPanel";
 import { useClaim } from "@/features/claims/hooks/useClaim";
 import { useClaimReview } from "@/features/claims/hooks/useClaimReview";
 import { formatDateTime } from "@/lib/format";
@@ -31,7 +33,16 @@ export function ReviewClaim() {
 
 function ReviewPanels({ claimId }: { claimId: string }) {
   const claim = useClaim(claimId);
+  const me = useMe();
+  const router = useRouter();
   const queuePath = useQueuePath();
+  const isOwnClaim = claim.data !== undefined && claim.data.employee_sub === me.data?.sub;
+
+  useEffect(() => {
+    if (isOwnClaim) router.replace(`/claims/view?id=${claimId}`);
+  }, [isOwnClaim, claimId, router]);
+
+  if (isOwnClaim || (claim.data && me.isPending)) return <LoadingSpinner />;
   return (
     <div className="flex flex-col gap-4">
       <BackLink href={queuePath}>Review queue</BackLink>
@@ -73,23 +84,16 @@ function ClaimPanel({ claim }: { claim: ClaimRead }) {
 
 const DECIDED_STATUSES: readonly ClaimStatus[] = ["approved", "rejected", "needs_info"];
 
-function isDecidable(claim: ClaimRead, rounds: ReviewRound[] | undefined, mySub: string | undefined) {
+function isDecidable(claim: ClaimRead, rounds: ReviewRound[] | undefined) {
   const newest = rounds?.[0];
-  return (
-    claim.status === "in_review" &&
-    mySub !== undefined &&
-    mySub !== claim.employee_sub &&
-    Boolean(newest?.proposal) &&
-    !newest?.decision
-  );
+  return claim.status === "in_review" && Boolean(newest?.proposal) && !newest?.decision;
 }
 
 function ReviewWork({ claim }: { claim: ClaimRead }) {
-  const me = useMe();
   const extraction = useExtraction(claim.id);
   const review = useClaimReview(claim.id, claim.status);
   const rounds = review.data?.rounds;
-  const editable = isDecidable(claim, rounds, me.data?.sub);
+  const editable = isDecidable(claim, rounds);
   const corrections = useCorrections({ extraction: extraction.data, rounds, editable });
 
   return (
@@ -111,11 +115,8 @@ function ReviewWork({ claim }: { claim: ClaimRead }) {
         claim={claim}
         correctedSinceProposal={editable ? corrections.correctedSinceProposal : []}
       />
-      <DecisionSection
-        claim={claim}
-        isOwnClaim={me.data?.sub === claim.employee_sub}
-        reviewQuery={review}
-      >
+      <ChatPanel claimId={claim.id} canAsk={editable} />
+      <DecisionSection claim={claim} reviewQuery={review}>
         {(proposedDecision) => (
           <DecisionForm
             key={corrections.proposalId}
@@ -133,12 +134,11 @@ function ReviewWork({ claim }: { claim: ClaimRead }) {
 
 type DecisionSectionProps = {
   claim: ClaimRead;
-  isOwnClaim: boolean;
   reviewQuery: ReturnType<typeof useClaimReview>;
   children: (proposedDecision: Decision | null) => ReactNode;
 };
 
-function DecisionSection({ claim, isOwnClaim, reviewQuery, children }: DecisionSectionProps) {
+function DecisionSection({ claim, reviewQuery, children }: DecisionSectionProps) {
   if (DECIDED_STATUSES.includes(claim.status)) {
     return (
       <Alert>
@@ -149,13 +149,6 @@ function DecisionSection({ claim, isOwnClaim, reviewQuery, children }: DecisionS
     );
   }
   if (claim.status !== "in_review") return null;
-  if (isOwnClaim) {
-    return (
-      <Alert>
-        <AlertDescription>This is your own claim. Another reviewer decides it.</AlertDescription>
-      </Alert>
-    );
-  }
   return (
     <QueryState query={reviewQuery}>
       {({ rounds }) => children(rounds[0]?.proposal?.decision ?? null)}
