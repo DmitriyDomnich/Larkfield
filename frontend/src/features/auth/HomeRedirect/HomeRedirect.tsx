@@ -1,5 +1,6 @@
 "use client";
 
+import { LogOut } from "lucide-react";
 import { signOut } from "aws-amplify/auth";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
@@ -39,6 +40,7 @@ function AdminNotice() {
       </CardHeader>
       <CardContent>
         <Button variant="outline" onClick={() => void signOut()}>
+          <LogOut data-icon="inline-start" />
           Sign out
         </Button>
       </CardContent>

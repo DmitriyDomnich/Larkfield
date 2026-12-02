@@ -22,6 +22,9 @@ globalThis.ResizeObserver ??= class {
   disconnect() {}
 };
 
+// jsdom doesn't lay out pages, so it has no scrollIntoView; the chat scrolls to a new question with it
+Element.prototype.scrollIntoView ??= function scrollIntoView() {};
+
 beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
 afterEach(() => {
   server.resetHandlers();

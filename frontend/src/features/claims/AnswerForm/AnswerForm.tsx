@@ -1,5 +1,6 @@
 "use client";
 
+import { Send } from "lucide-react";
 import { useState, type SubmitEvent } from "react";
 
 import { getErrorMessage } from "@/api/errors";
@@ -79,6 +80,7 @@ function AnswerFields({ claim }: { claim: ClaimRead }) {
       </div>
       <FormError message={answerClaim.error && getErrorMessage(answerClaim.error)} />
       <Button type="submit" className="self-start" disabled={answerClaim.isPending}>
+        <Send data-icon="inline-start" />
         {answerClaim.isPending ? "Sending…" : "Send answer"}
       </Button>
     </form>

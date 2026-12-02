@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type SubmitEvent } from "react";
+import { SendHorizontal } from "lucide-react";
+import { useState, type KeyboardEvent, type SubmitEvent } from "react";
 
 import { getErrorMessage } from "@/api/errors";
 import { Button } from "@/components/ui/button";
@@ -30,6 +31,12 @@ export function ChatQuestionForm({ isAnswering, askError, onAsk }: ChatQuestionF
     onAsk(trimmed, () => setQuestionText(trimmed));
   }
 
+  function handleQuestionKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    if (!isAnswering) event.currentTarget.form?.requestSubmit();
+  }
+
   return (
     <form noValidate onSubmit={handleSubmit} className="flex flex-col gap-2">
       <Label htmlFor="chat-question">Your question</Label>
@@ -38,11 +45,13 @@ export function ChatQuestionForm({ isAnswering, askError, onAsk }: ChatQuestionF
         value={questionText}
         maxLength={MAX_QUESTION_LENGTH}
         onChange={(event) => setQuestionText(event.target.value)}
+        onKeyDown={handleQuestionKeyDown}
         placeholder="Why does the agent propose this?"
       />
       <FormError message={questionProblem ?? (askError ? getErrorMessage(askError) : null)} />
-      <Button type="submit" className="self-start" disabled={isAnswering}>
+      <Button type="submit" size="lg" className="w-auto self-end" disabled={isAnswering}>
         Ask
+        <SendHorizontal data-icon="inline-end" />
       </Button>
     </form>
   );

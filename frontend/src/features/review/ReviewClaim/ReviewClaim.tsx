@@ -11,7 +11,7 @@ import { NotFoundNotice } from "@/components/widgets/NotFoundNotice/NotFoundNoti
 import { QueryState } from "@/components/widgets/QueryState/QueryState";
 import { StatusBadge } from "@/components/widgets/StatusBadge/StatusBadge";
 import { useMe } from "@/features/auth/hooks/useMe";
-import { ChatPanel } from "@/features/chat/ChatPanel/ChatPanel";
+import { ChatLauncher } from "@/features/chat/ChatLauncher/ChatLauncher";
 import { useClaim } from "@/features/claims/hooks/useClaim";
 import { useClaimReview } from "@/features/claims/hooks/useClaimReview";
 import { formatDateTime } from "@/lib/format";
@@ -44,7 +44,7 @@ function ReviewPanels({ claimId }: { claimId: string }) {
 
   if (isOwnClaim || (claim.data && me.isPending)) return <LoadingSpinner />;
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4 pb-16">
       <BackLink href={queuePath}>Review queue</BackLink>
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="lg:sticky lg:top-4 lg:self-start">
@@ -115,7 +115,7 @@ function ReviewWork({ claim }: { claim: ClaimRead }) {
         claim={claim}
         correctedSinceProposal={editable ? corrections.correctedSinceProposal : []}
       />
-      <ChatPanel claimId={claim.id} canAsk={editable} />
+      <ChatLauncher claimId={claim.id} canAsk={editable} />
       <DecisionSection claim={claim} reviewQuery={review}>
         {(proposedDecision) => (
           <DecisionForm
