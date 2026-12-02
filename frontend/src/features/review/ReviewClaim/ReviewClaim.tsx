@@ -42,7 +42,9 @@ function ReviewPanels({ claimId }: { claimId: string }) {
     if (isOwnClaim) router.replace(`/claims/view?id=${claimId}`);
   }, [isOwnClaim, claimId, router]);
 
-  if (isOwnClaim || (claim.data && me.isPending)) return <LoadingSpinner />;
+  if (isOwnClaim) return <LoadingSpinner />;
+  if (claim.data && !me.data) return <QueryState query={me}>{() => null}</QueryState>;
+
   return (
     <div className="flex flex-col gap-4 pb-16">
       <BackLink href={queuePath}>Review queue</BackLink>

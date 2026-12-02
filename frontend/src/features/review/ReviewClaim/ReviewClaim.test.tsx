@@ -415,6 +415,22 @@ describe("ReviewClaim", () => {
     expect(await screen.findByText("The claim has no extraction yet")).toBeInTheDocument();
   });
 
+  it("shows the error instead of the review when the reviewer's identity can't be loaded", async () => {
+    mockAllPanels();
+    server.use(
+      http.get("/me", ({ response }) =>
+        response.untyped(HttpResponse.json({ detail: "Internal error" }, { status: 500 })),
+      ),
+    );
+
+    renderWithClient(<ReviewClaim />);
+
+    expect(await screen.findByText("Could not load")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save decision" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ask the agent" })).not.toBeInTheDocument();
+  });
+
   it("shows a spinner while the claim loads, and its error when it fails", async () => {
     mockAllPanels();
     server.use(

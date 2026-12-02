@@ -71,17 +71,20 @@ class FakeStorage:
 
 
 class FakeReviewerDirectory:
-    """reviewer-1 and reviewer-2 are reviewers, user-1 and user-2 employees"""
+    """reviewer-1 and reviewer-2 are reviewers, reviewer-disabled a disabled one, user-1 and
+    user-2 employees"""
 
     def __init__(self) -> None:
         self.subs = {
             Role.EMPLOYEE: ["user-1", "user-2"],
-            Role.REVIEWER: ["reviewer-1", "reviewer-2"],
+            Role.REVIEWER: ["reviewer-1", "reviewer-2", "reviewer-disabled"],
         }
 
     async def list_users_in_roles(self, roles: Iterable[Role]) -> list[DirectoryUser]:
         return [
-            DirectoryUser(sub, f"{sub}@example.com") for role in roles for sub in self.subs[role]
+            DirectoryUser(sub, f"{sub}@example.com", is_enabled=sub != "reviewer-disabled")
+            for role in roles
+            for sub in self.subs[role]
         ]
 
 

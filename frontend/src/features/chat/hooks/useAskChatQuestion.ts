@@ -37,6 +37,7 @@ export function useAskChatQuestion(claimId: string) {
     },
     onSuccess: async (finalRound) => {
       if (finalRound) {
+        await queryClient.cancelQueries({ queryKey: conversationKey });
         queryClient.setQueryData<ChatConversationRead>(
           conversationKey,
           (conversation) => conversation && mergeChatRoundIntoConversation(conversation, finalRound),
