@@ -3,7 +3,7 @@ data "aws_region" "current" {}
 locals {
   region = data.aws_region.current.region
   image  = "${aws_ecr_repository.app.repository_url}:${var.image_tag}"
-  api_environment = merge(
+  base_environment = merge(
     var.shared_environment,
     var.database_url == null ? {} : { DATABASE_URL = var.database_url },
   )
@@ -12,28 +12,28 @@ locals {
       cpu         = 512
       memory      = 1024
       command     = null
-      environment = local.api_environment
+      environment = merge(local.base_environment, var.api_environment)
       role_arn    = aws_iam_role.api.arn
     }
     extraction-worker = {
       cpu         = 256
       memory      = 512
       command     = ["python", "-m", "app.extraction"]
-      environment = merge(local.api_environment, var.extraction_environment)
+      environment = merge(local.base_environment, var.extraction_environment)
       role_arn    = aws_iam_role.extraction_worker.arn
     }
     review-worker = {
       cpu         = 512
       memory      = 1024
       command     = ["python", "-m", "app.review"]
-      environment = merge(local.api_environment, var.review_environment)
+      environment = merge(local.base_environment, var.review_environment)
       role_arn    = aws_iam_role.review_worker.arn
     }
     migrate = {
       cpu         = 256
       memory      = 512
       command     = ["alembic", "upgrade", "head"]
-      environment = local.api_environment
+      environment = local.base_environment
       role_arn    = null
     }
   }

@@ -10,16 +10,22 @@ Requires Docker and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 cp .env.example .env
-docker compose up --build     # PostgreSQL + API on http://localhost:8000
+docker compose up --build     # PostgreSQL, DynamoDB Local + API on http://localhost:8000
+make chat-table               # the chat transcripts table in DynamoDB Local
 curl localhost:8000/health    # {"status":"ok","database":"ok"}
 ```
+
+DynamoDB Local keeps its tables in memory: after the `dynamodb` container restarts, run
+`make chat-table` again. On AWS the table is `<project>-<env>-chat` from Terraform, and
+`DYNAMODB_ENDPOINT_URL` stays empty.
 
 Development:
 
 ```bash
 uv sync
-docker compose up -d db
+docker compose up -d db dynamodb
 make migrate                  # alembic upgrade head
+make chat-table
 uv run uvicorn app.main:app --reload
 make check                    # lint, type check, tests (same as CI)
 ```

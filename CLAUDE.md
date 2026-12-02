@@ -13,7 +13,7 @@ the employee is emailed. **The AI never makes the final decision.**
 ## Commands
 ```
 make up          # API + PostgreSQL via docker compose (needs .env: cp .env.example .env)
-make check       # lint + typecheck + all tests with coverage (needs db: docker compose up -d db)
+make check       # lint + typecheck + all tests with coverage (needs docker compose up -d db dynamodb)
 make test-unit   # tests without a database
 make migrate     # alembic upgrade head (DATABASE_URL)
 make revision m="msg"  # autogenerate a migration from model changes

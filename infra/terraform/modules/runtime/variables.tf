@@ -51,6 +51,11 @@ variable "shared_environment" {
   type        = map(string)
 }
 
+variable "api_environment" {
+  description = "Environment variables of the API task only (the chat's settings)."
+  type        = map(string)
+}
+
 variable "extraction_environment" {
   type = map(string)
 }
