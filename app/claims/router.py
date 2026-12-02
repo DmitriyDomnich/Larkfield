@@ -1,11 +1,11 @@
 import uuid
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, HTTPException, Query, Request, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from app.auth.dependencies import ClaimsUser
+from app.auth.dependencies import ClaimsUser, UserDirectoryDep
 from app.claims import service
 from app.claims.schemas import (
     ClaimCreate,
@@ -21,10 +21,9 @@ from app.claims.service import (
     InvalidTransitionError,
     ReviewerNotAssignableError,
 )
-from app.claims.storage import ObjectStorage, get_storage
-from app.core.config import Settings, get_settings
+from app.claims.storage import StorageDep
+from app.core.config import SettingsDep
 from app.core.db import SessionDep
-from app.users.router import DirectoryDep
 
 
 class ErrorDetail(BaseModel):
@@ -41,9 +40,6 @@ def _errors(*codes: int) -> dict[int | str, dict[str, Any]]:
     }
     return {code: {"model": ErrorDetail, "description": descriptions[code]} for code in codes}
 
-
-StorageDep = Annotated[ObjectStorage, Depends(get_storage)]
-SettingsDep = Annotated[Settings, Depends(get_settings)]
 
 router = APIRouter(prefix="/claims", tags=["claims"], responses=_errors(401, 403))
 
@@ -71,7 +67,7 @@ async def create_claim(
     user: ClaimsUser,
     session: SessionDep,
     storage: StorageDep,
-    directory: DirectoryDep,
+    directory: UserDirectoryDep,
     settings: SettingsDep,
 ) -> ClaimCreated:
     try:

@@ -8,6 +8,10 @@ from sqlalchemy.orm import configure_mappers
 
 from app.auth.cognito import CognitoUserDirectory
 from app.auth.tokens import TokenVerifier
+from app.chat.answers import build_chat_answer_streamer
+from app.chat.router import router as chat_router
+from app.chat.settings import get_chat_settings
+from app.chat.transcripts import DynamoDbChatTranscriptsClient
 from app.claims.router import router as claims_router
 from app.claims.router import transition_refused
 from app.claims.service import ConcurrentTransitionError, InvalidTransitionError
@@ -34,6 +38,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     app.state.storage = S3ObjectStorage(settings)
     app.state.notification_service = SqsNotificationService(settings)
     app.state.review_requests = SqsReviewQueue(settings)
+
+    app.state.chat_transcripts_client = DynamoDbChatTranscriptsClient(get_chat_settings())
+    app.state.chat_answer_streamer = build_chat_answer_streamer(
+        get_chat_settings(), app.state.chat_transcripts_client
+    )
     yield
     await engine.dispose()
 
@@ -62,6 +71,7 @@ def create_app() -> FastAPI:
     app.include_router(claims_router)
     app.include_router(extraction_router)
     app.include_router(review_router)
+    app.include_router(chat_router)
     return app
 
 

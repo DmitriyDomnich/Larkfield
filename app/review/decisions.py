@@ -64,7 +64,7 @@ async def decide_claim(
     if claim.employee_sub == reviewer.sub:
         raise OwnClaimError(claim_id)
     target_status = DECIDED_STATUS[data.decision]
-    proposal = await _find_undecided_proposal(session, claim_id)
+    proposal = await find_undecided_proposal(session, claim_id)
     if claim.status is not ClaimStatus.IN_REVIEW or proposal is None:
         raise InvalidTransitionError(claim.status, target_status)
     differs = data.decision != proposal.decision
@@ -185,7 +185,7 @@ async def _lock_claim(
     )
 
 
-async def _find_undecided_proposal(session: AsyncSession, claim_id: uuid.UUID) -> Proposal | None:
+async def find_undecided_proposal(session: AsyncSession, claim_id: uuid.UUID) -> Proposal | None:
     return await session.scalar(
         select(Proposal)
         .outerjoin(ReviewerDecision, ReviewerDecision.proposal_id == Proposal.id)

@@ -2,12 +2,12 @@
 
 import asyncio
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Annotated, Any, Protocol
 
 import boto3
 from botocore.config import Config
 from botocore.exceptions import ClientError
-from fastapi import Request
+from fastapi import Depends, Request
 
 from app.core.config import Settings
 
@@ -137,3 +137,6 @@ def _version(version_id: str | None) -> dict[str, Any]:
 def get_storage(request: Request) -> ObjectStorage:
     storage: ObjectStorage = request.app.state.storage
     return storage
+
+
+StorageDep = Annotated[ObjectStorage, Depends(get_storage)]

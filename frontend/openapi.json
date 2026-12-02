@@ -910,6 +910,199 @@
           }
         }
       }
+    },
+    "/claims/{claim_id}/chat/questions": {
+      "post": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Ask the agent about a claim's proposal",
+        "description": "Reviewers only, never on their own claim, while it is `in_review`. The answer streams as server-sent events: `question` (the stored round), `text` and `quote` (checked against the policy) as they are written, and `done` (the final round). A cut connection ends the answer: it is stored as `interrupted` with the text written so far.",
+        "operationId": "ask_chat_question_claims__claim_id__chat_questions_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "claim_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Claim Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatQuestionCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/event-stream": {
+                "itemSchema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "string"
+                    },
+                    "event": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "retry": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not a reviewer, or submitted this claim",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such claim, or the caller may not see it (the two are indistinguishable)",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The claim is not in review, or has no questions left",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/claims/{claim_id}/chat": {
+      "get": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Get the conversation about a claim",
+        "description": "Reviewers only, never on their own claim; in any status.",
+        "operationId": "get_chat_conversation_claims__claim_id__chat_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "claim_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Claim Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatConversationRead"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not a reviewer, or submitted this claim",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such claim, or the caller may not see it (the two are indistinguishable)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1029,6 +1222,183 @@
           "company"
         ],
         "title": "Attendee"
+      },
+      "ChatAnswerQuoteBlock": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "quote",
+            "title": "Type",
+            "default": "quote"
+          },
+          "clause_id": {
+            "type": "string",
+            "title": "Clause Id"
+          },
+          "quote": {
+            "type": "string",
+            "title": "Quote"
+          }
+        },
+        "type": "object",
+        "required": [
+          "clause_id",
+          "quote"
+        ],
+        "title": "ChatAnswerQuoteBlock",
+        "description": "A quote that was found verbatim in its clause"
+      },
+      "ChatAnswerQuoteStatus": {
+        "type": "string",
+        "enum": [
+          "quoted",
+          "unverified",
+          "unquoted"
+        ],
+        "title": "ChatAnswerQuoteStatus"
+      },
+      "ChatAnswerStatus": {
+        "type": "string",
+        "enum": [
+          "streaming",
+          "complete",
+          "interrupted",
+          "failed"
+        ],
+        "title": "ChatAnswerStatus"
+      },
+      "ChatAnswerTextBlock": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "text",
+            "title": "Type",
+            "default": "text"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "ChatAnswerTextBlock"
+      },
+      "ChatConversationRead": {
+        "properties": {
+          "questions_used": {
+            "type": "integer",
+            "title": "Questions Used"
+          },
+          "question_limit": {
+            "type": "integer",
+            "title": "Question Limit"
+          },
+          "rounds": {
+            "items": {
+              "$ref": "#/components/schemas/ChatRound"
+            },
+            "type": "array",
+            "title": "Rounds",
+            "description": "In the order they were asked"
+          }
+        },
+        "type": "object",
+        "required": [
+          "questions_used",
+          "question_limit",
+          "rounds"
+        ],
+        "title": "ChatConversationRead"
+      },
+      "ChatQuestionCreate": {
+        "properties": {
+          "question_text": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Question Text"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "question_text"
+        ],
+        "title": "ChatQuestionCreate"
+      },
+      "ChatRound": {
+        "properties": {
+          "number": {
+            "type": "integer",
+            "title": "Number"
+          },
+          "question_text": {
+            "type": "string",
+            "title": "Question Text"
+          },
+          "asked_by": {
+            "type": "string",
+            "title": "Asked By"
+          },
+          "asked_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Asked At"
+          },
+          "answer_blocks": {
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ChatAnswerTextBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/ChatAnswerQuoteBlock"
+                }
+              ],
+              "discriminator": {
+                "propertyName": "type",
+                "mapping": {
+                  "quote": "#/components/schemas/ChatAnswerQuoteBlock",
+                  "text": "#/components/schemas/ChatAnswerTextBlock"
+                }
+              }
+            },
+            "type": "array",
+            "title": "Answer Blocks"
+          },
+          "answer_status": {
+            "$ref": "#/components/schemas/ChatAnswerStatus"
+          },
+          "answer_quote_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChatAnswerQuoteStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "answer_updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Answer Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "number",
+          "question_text",
+          "asked_by",
+          "asked_at",
+          "answer_blocks",
+          "answer_status",
+          "answer_updated_at"
+        ],
+        "title": "ChatRound"
       },
       "ClaimCreate": {
         "properties": {

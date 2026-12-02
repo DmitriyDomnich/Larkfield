@@ -3,10 +3,10 @@ import json
 import logging
 import uuid
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Annotated, Protocol
 
 import boto3
-from fastapi import Request
+from fastapi import Depends, Request
 
 if TYPE_CHECKING:
     from mypy_boto3_sqs import SQSClient
@@ -100,3 +100,6 @@ async def send_review_request(review_requests: ReviewRequests, claim_id: uuid.UU
 def get_review_requests(request: Request) -> ReviewRequests:
     review_requests: ReviewRequests = request.app.state.review_requests
     return review_requests
+
+
+ReviewRequestsDep = Annotated[ReviewRequests, Depends(get_review_requests)]
