@@ -427,5 +427,9 @@ describe("ReviewClaim", () => {
 
     expect(screen.getAllByRole("status").length).toBeGreaterThan(0);
     expect(await screen.findByText("Claim not found")).toBeInTheDocument();
+    // the error takes the page's width instead of the claim column of the two-column layout
+    expect(screen.getByText("Claim not found").closest('[class*="lg:grid-cols-2"]')).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reload document" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ask the agent" })).not.toBeInTheDocument();
   });
 });

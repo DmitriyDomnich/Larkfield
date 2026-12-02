@@ -112,6 +112,18 @@ Run by `/e2e T18` on the local stack (API, frontend, both workers, DynamoDB Loca
 
 ## E2E
 
+### 2026-12-02, after slice 9
+Local stack, Playwright MCP isolated; users A (employee), R and R2 (reviewers). Re-run of the scenarios that use the chat UI after it moved into the window; 3, 4, 7, 8 unchanged since the run below.
+
+| # | Scenario | Result | Notes |
+|---|---|---|---|
+| 1 | Ask and watch | PASS | new D01 claim: "Ask the agent" opens the window, Enter sends; one `POST …/chat/questions`; 1.2 and 1.4 quotes, no quote warning, "1 of 10"; status, proposal, decisions unchanged |
+| 2 | Reopen | PASS | the earlier D01 claim's window lists its 3 rounds in order, the cut one with "The answer was interrupted.", "3 of 10" |
+| 5 | Roles | PASS | no launcher on A's view, on R2's "Claim not found" page or on R's own claim after the redirect to `/claims/view` |
+| 6 | The limit | PASS | `CHAT_QUESTION_LIMIT=2`: the window's footer shows "2 of 2 questions used" and "This claim has no questions left.", no form |
+
+Findings: none new.
+
 ### 2026-12-02
 Local stack, Playwright MCP isolated; users A (employee), R and R2 (reviewers).
 

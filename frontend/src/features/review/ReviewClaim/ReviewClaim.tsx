@@ -46,15 +46,19 @@ function ReviewPanels({ claimId }: { claimId: string }) {
   return (
     <div className="flex flex-col gap-4 pb-16">
       <BackLink href={queuePath}>Review queue</BackLink>
-      <div className="grid gap-6 lg:grid-cols-2">
-        <div className="lg:sticky lg:top-4 lg:self-start">
-          {claim.data && <DocumentViewer claim={claim.data} />}
+      {claim.data ? (
+        <div className="grid gap-6 lg:grid-cols-2">
+          <div className="lg:sticky lg:top-4 lg:self-start">
+            <DocumentViewer claim={claim.data} />
+          </div>
+          <div className="flex flex-col gap-6">
+            <QueryState query={claim}>{(data) => <ClaimPanel claim={data} />}</QueryState>
+            <ReviewWork key={claim.data.id} claim={claim.data} />
+          </div>
         </div>
-        <div className="flex flex-col gap-6">
-          <QueryState query={claim}>{(data) => <ClaimPanel claim={data} />}</QueryState>
-          {claim.data && <ReviewWork key={claim.data.id} claim={claim.data} />}
-        </div>
-      </div>
+      ) : (
+        <QueryState query={claim}>{() => null}</QueryState>
+      )}
     </div>
   );
 }
