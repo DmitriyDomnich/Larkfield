@@ -5,10 +5,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { GENERIC_ERROR } from "@/api/errors";
 import {
+  makeChatRound,
   makeClaim,
   makeExtraction,
   makeProposal,
   makeRound,
+  mockChatConversation,
   mockClaim,
   mockExtraction,
   mockFileLink,
@@ -22,10 +24,14 @@ import { http, server } from "@/test/server";
 import { rememberQueuePath } from "../queueReturnPath";
 import { ReviewClaim } from "./ReviewClaim";
 
-const navigation = vi.hoisted(() => ({ id: "11111111-1111-4111-8111-111111111111", push: vi.fn() }));
+const navigation = vi.hoisted(() => ({
+  id: "11111111-1111-4111-8111-111111111111",
+  push: vi.fn(),
+  replace: vi.fn(),
+}));
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams({ id: navigation.id }),
-  useRouter: () => ({ push: navigation.push }),
+  useRouter: () => ({ push: navigation.push, replace: navigation.replace }),
 }));
 
 const FILE_URL = "https://documents.test/claims/receipt.pdf?signature=abc";
@@ -73,6 +79,7 @@ function mockAllPanels() {
   mockFileLink();
   mockExtraction();
   mockReview([makeRound()]);
+  mockChatConversation();
 }
 
 describe("ReviewClaim", () => {
@@ -279,15 +286,46 @@ describe("ReviewClaim", () => {
     expect(bodies).toEqual([]);
   });
 
-  it("offers no editing on the reviewer's own claim", async () => {
+  it("opens the reviewer's own claim as their claim page, before any review panel", async () => {
     mockAllPanels();
     mockClaim(makeClaim({ employee_sub: "reviewer-1" }));
+    const requests: string[] = [];
+    server.events.on("request:start", ({ request }) => {
+      requests.push(new URL(request.url).pathname);
+    });
 
     renderWithClient(<ReviewClaim />);
 
-    expect(await screen.findByText(/This is your own claim/)).toBeInTheDocument();
-    expect(await screen.findByText("Trattoria Roma")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Edit fields" })).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(navigation.replace).toHaveBeenCalledWith(`/claims/view?id=${navigation.id}`),
+    );
+    server.events.removeAllListeners("request:start");
+    expect(screen.queryByRole("heading", { name: makeClaim().purpose })).not.toBeInTheDocument();
+    expect(screen.queryByText("Ask about this proposal")).not.toBeInTheDocument();
+    expect(requests.filter((path) => /\/(extraction|review|chat|file)$/.test(path))).toEqual([]);
+  });
+
+  it("shows the conversation panel with the form on a claim the reviewer can decide", async () => {
+    mockAllPanels();
+    mockChatConversation([makeChatRound()]);
+
+    renderWithClient(<ReviewClaim />);
+
+    expect(await screen.findByRole("heading", { name: "Ask about this proposal" })).toBeInTheDocument();
+    expect(await screen.findByText("1 of 10 questions used")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Ask" })).toBeInTheDocument();
+  });
+
+  it("shows the conversation of a decided claim without the form", async () => {
+    mockAllPanels();
+    mockClaim(makeClaim({ status: "approved" }));
+    mockChatConversation([makeChatRound()]);
+
+    renderWithClient(<ReviewClaim />);
+
+    expect(await screen.findByText("1 of 10 questions used")).toBeInTheDocument();
+    expect(screen.getByText("Questions can be asked while the claim is in review.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ask" })).not.toBeInTheDocument();
   });
 
   it("shows an image document as an image", async () => {
@@ -318,19 +356,6 @@ describe("ReviewClaim", () => {
     await userEvent.click(screen.getByRole("button", { name: "Reload document" }));
 
     await expect.poll(() => linkFetches).toBe(2);
-  });
-
-  it("shows a notice instead of the form on the reviewer's own claim", async () => {
-    mockAllPanels();
-    mockClaim(makeClaim({ employee_sub: "reviewer-1" }));
-    mockReview([makeRound({ proposal: null })]);
-
-    renderWithClient(<ReviewClaim />);
-
-    expect(
-      await screen.findByText("This is your own claim. Another reviewer decides it."),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Save decision" })).not.toBeInTheDocument();
   });
 
   it("shows that the claim is decided instead of the form", async () => {
