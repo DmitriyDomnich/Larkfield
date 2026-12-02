@@ -50,6 +50,9 @@ def get_user_directory(request: Request) -> UserDirectory:
     return directory
 
 
+UserDirectoryDep = Annotated[UserDirectory, Depends(get_user_directory)]
+
+
 async def get_current_user(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
     verifier: Annotated[TokenVerifier, Depends(get_token_verifier)],

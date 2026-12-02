@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncGenerator, Sequence
 from typing import Protocol
 
 from botocore.config import Config
@@ -37,7 +37,7 @@ class ChatPolicyToolFailedError(Exception):
 class ChatAnswerRun(Protocol):
     """One answer while it is generated"""
 
-    def stream_answer(self) -> AsyncIterator[ChatAnswerBlock]:
+    def stream_answer(self) -> AsyncGenerator[ChatAnswerBlock]:
         """Text in pieces and verified quotes, in order; raises when the model or a tool fails"""
         ...
 
@@ -121,7 +121,7 @@ class StrandsChatAnswerRun:
         self._parser = ChatAnswerParser(checker.is_verified)
         self._was_cut = False
 
-    async def stream_answer(self) -> AsyncIterator[ChatAnswerBlock]:
+    async def stream_answer(self) -> AsyncGenerator[ChatAnswerBlock]:
         try:
             async for event in self._agent.stream_async(
                 [self._question_message], limits={"turns": MAX_ANSWER_TURNS}

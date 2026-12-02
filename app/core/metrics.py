@@ -13,6 +13,7 @@ NAMESPACE_PREFIX = "Larkfield"
 class MetricStage(StrEnum):
     EXTRACTION = "extraction"
     REVIEW = "review"
+    CHAT = "chat"
 
 
 @dataclass(frozen=True)

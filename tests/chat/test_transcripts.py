@@ -12,14 +12,14 @@ from botocore.stub import Stubber
 from app.chat.conversation import ChatConversation
 from app.chat.local_table import build_local_client
 from app.chat.settings import ChatSettings
-from app.chat.transcripts import ChatQuestionLimitReachedError, DynamoDbChatTranscripts
+from app.chat.transcripts import ChatQuestionLimitReachedError, DynamoDbChatTranscriptsClient
 
 CLAIM_ID = uuid.uuid4()
 NOW = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 
 
 @pytest.fixture
-def stubbed() -> Iterator[tuple[DynamoDbChatTranscripts, Stubber]]:
+def stubbed() -> Iterator[tuple[DynamoDbChatTranscriptsClient, Stubber]]:
     client = boto3.client(
         "dynamodb",
         region_name="eu-north-1",
@@ -27,14 +27,14 @@ def stubbed() -> Iterator[tuple[DynamoDbChatTranscripts, Stubber]]:
         aws_secret_access_key="test",  # noqa: S106
     )
     with Stubber(client) as stubber:
-        yield DynamoDbChatTranscripts(ChatSettings(), client, lambda: NOW), stubber
+        yield DynamoDbChatTranscriptsClient(ChatSettings(), client, lambda: NOW), stubber
         stubber.assert_no_pending_responses()
 
 
 async def test_a_question_slot_is_taken_by_one_conditional_update(
-    stubbed: tuple[DynamoDbChatTranscripts, Stubber],
+    stubbed: tuple[DynamoDbChatTranscriptsClient, Stubber],
 ) -> None:
-    transcripts, stubber = stubbed
+    transcripts_client, stubber = stubbed
     stubber.add_response(
         "update_item",
         {"Attributes": {"questions": {"N": "4"}}},
@@ -48,33 +48,33 @@ async def test_a_question_slot_is_taken_by_one_conditional_update(
         },
     )
 
-    assert await transcripts.take_question_slot(CLAIM_ID) == 4
+    assert await transcripts_client.take_question_slot(CLAIM_ID) == 4
 
 
 async def test_a_refused_condition_is_the_question_limit(
-    stubbed: tuple[DynamoDbChatTranscripts, Stubber],
+    stubbed: tuple[DynamoDbChatTranscriptsClient, Stubber],
 ) -> None:
-    transcripts, stubber = stubbed
+    transcripts_client, stubber = stubbed
     stubber.add_client_error("update_item", "ConditionalCheckFailedException")
 
     with pytest.raises(ChatQuestionLimitReachedError):
-        await transcripts.take_question_slot(CLAIM_ID)
+        await transcripts_client.take_question_slot(CLAIM_ID)
 
 
 async def test_another_dynamodb_error_is_not_the_question_limit(
-    stubbed: tuple[DynamoDbChatTranscripts, Stubber],
+    stubbed: tuple[DynamoDbChatTranscriptsClient, Stubber],
 ) -> None:
-    transcripts, stubber = stubbed
+    transcripts_client, stubber = stubbed
     stubber.add_client_error("update_item", "ResourceNotFoundException")
 
     with pytest.raises(ClientError, match="ResourceNotFoundException"):
-        await transcripts.take_question_slot(CLAIM_ID)
+        await transcripts_client.take_question_slot(CLAIM_ID)
 
 
 async def test_a_conversation_is_one_consistent_query(
-    stubbed: tuple[DynamoDbChatTranscripts, Stubber],
+    stubbed: tuple[DynamoDbChatTranscriptsClient, Stubber],
 ) -> None:
-    transcripts, stubber = stubbed
+    transcripts_client, stubber = stubbed
     stubber.add_response(
         "query",
         {"Items": []},
@@ -90,7 +90,7 @@ async def test_a_conversation_is_one_consistent_query(
         },
     )
 
-    conversation = await transcripts.load_conversation(CLAIM_ID)
+    conversation = await transcripts_client.load_conversation(CLAIM_ID)
 
     assert conversation == ChatConversation(questions_used=0, rounds=[])
 

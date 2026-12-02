@@ -1,16 +1,16 @@
 import uuid
-from typing import Annotated, Any
+from typing import Any
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, HTTPException, status
 
 from app.auth.dependencies import ClaimsUser, ReviewerUser
 from app.claims.router import ErrorDetail, claim_not_found
 from app.claims.service import ClaimNotFoundError
 from app.core.db import SessionDep
-from app.notifications.queue import NotificationService, get_notification_service, send_notification
+from app.notifications.queue import NotificationServiceDep, send_notification
 from app.review import decisions
 from app.review.decisions import CommentRequiredError, InvalidCorrectionsError, OwnClaimError
-from app.review.queue import ReviewRequests, get_review_requests, send_review_request
+from app.review.queue import ReviewRequestsDep, send_review_request
 from app.review.schemas import (
     AnswerCreate,
     AnswerRead,
@@ -34,9 +34,6 @@ ERROR_DESCRIPTIONS = {
 def _errors(*codes: int) -> dict[int | str, dict[str, Any]]:
     return {code: {"model": ErrorDetail, "description": ERROR_DESCRIPTIONS[code]} for code in codes}
 
-
-NotificationServiceDep = Annotated[NotificationService, Depends(get_notification_service)]
-ReviewRequestsDep = Annotated[ReviewRequests, Depends(get_review_requests)]
 
 router = APIRouter(prefix="/claims", tags=["review"], responses=_errors(401, 403))
 

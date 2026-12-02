@@ -2,10 +2,11 @@ import asyncio
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Annotated, Any, Protocol
 
 import boto3
 from boto3.dynamodb.types import TypeDeserializer, TypeSerializer
+from fastapi import Depends, Request
 
 from app.chat.conversation import (
     ChatAnswerBlock,
@@ -32,7 +33,7 @@ class ChatQuestionLimitReachedError(Exception):
     pass
 
 
-class ChatTranscripts(Protocol):
+class ChatTranscriptsClient(Protocol):
     async def take_question_slot(self, claim_id: uuid.UUID) -> int:
         """Count one more question on the claim and return its number"""
         ...
@@ -57,7 +58,7 @@ def build_round_sort_key(round_number: int) -> str:
     return f"{ROUND_SORT_KEY_PREFIX}{round_number:03}"
 
 
-class DynamoDbChatTranscripts:
+class DynamoDbChatTranscriptsClient:
     def __init__(
         self,
         settings: ChatSettings,
@@ -188,3 +189,11 @@ def _serialize_attributes(values: Mapping[str, Any]) -> dict[str, Any]:
 
 def _deserialize_attributes(attributes: Mapping[str, Any]) -> dict[str, Any]:
     return {name: _deserializer.deserialize(value) for name, value in attributes.items()}
+
+
+def get_chat_transcripts_client(request: Request) -> ChatTranscriptsClient:
+    transcripts_client: ChatTranscriptsClient = request.app.state.chat_transcripts_client
+    return transcripts_client
+
+
+ChatTranscriptsClientDep = Annotated[ChatTranscriptsClient, Depends(get_chat_transcripts_client)]

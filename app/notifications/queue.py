@@ -2,10 +2,10 @@ import asyncio
 import logging
 import uuid
 from datetime import datetime
-from typing import TYPE_CHECKING, Literal, Protocol
+from typing import TYPE_CHECKING, Annotated, Literal, Protocol
 
 import boto3
-from fastapi import Request
+from fastapi import Depends, Request
 from pydantic import BaseModel
 from sqlalchemy import select
 
@@ -103,3 +103,6 @@ async def notify_claim_failed(
 def get_notification_service(request: Request) -> NotificationService:
     notification_service: NotificationService = request.app.state.notification_service
     return notification_service
+
+
+NotificationServiceDep = Annotated[NotificationService, Depends(get_notification_service)]
