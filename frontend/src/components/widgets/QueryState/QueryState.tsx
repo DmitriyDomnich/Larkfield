@@ -1,5 +1,6 @@
 "use client";
 
+import { RotateCw } from "lucide-react";
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
@@ -29,6 +30,7 @@ export function QueryState<T>({ query, children }: QueryStateProps<T>) {
             disabled={query.isFetching}
             onClick={() => void query.refetch()}
           >
+            <RotateCw data-icon="inline-start" />
             Try again
           </Button>
         </AlertDescription>

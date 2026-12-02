@@ -32,6 +32,31 @@ describe("ChatQuestionForm", () => {
     expect(screen.getByLabelText("Your question")).toHaveValue("Why?");
   });
 
+  it("sends the question on Enter and starts a new line on Shift+Enter", async () => {
+    const onAsk = vi.fn();
+    render(<ChatQuestionForm isAnswering={false} askError={null} onAsk={onAsk} />);
+    const questionBox = screen.getByLabelText("Your question");
+
+    await userEvent.type(questionBox, "Why?{Shift>}{Enter}{/Shift}Which clause?");
+    expect(questionBox).toHaveValue("Why?\nWhich clause?");
+    expect(onAsk).not.toHaveBeenCalled();
+
+    await userEvent.type(questionBox, "{Enter}");
+    expect(onAsk).toHaveBeenCalledExactlyOnceWith("Why?\nWhich clause?", expect.any(Function));
+    expect(questionBox).toHaveValue("");
+  });
+
+  it("doesn't send on Enter while an answer streams", async () => {
+    const onAsk = vi.fn();
+    render(<ChatQuestionForm isAnswering askError={null} onAsk={onAsk} />);
+    const questionBox = screen.getByLabelText("Your question");
+
+    await userEvent.type(questionBox, "Why?{Enter}");
+
+    expect(onAsk).not.toHaveBeenCalled();
+    expect(questionBox).toHaveValue("Why?");
+  });
+
   it("shows the API's refusal and disables Ask while an answer streams", () => {
     render(
       <ChatQuestionForm

@@ -80,6 +80,24 @@ describe("ChatPanel", () => {
     expect(screen.getByText("2 of 10 questions used")).toBeInTheDocument();
   });
 
+  it("scrolls the new question into view once, not on every piece of its answer", async () => {
+    const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
+    const stream = makeLiveEventStream();
+    mockQuestionStream(() => stream.response);
+    mockConversationResponses({ questions_used: 1, rounds: [makeChatRound({ number: 1, question_text: "Earlier?" })] });
+    renderWithClient(<ChatPanel claimId={CLAIM_ID} canAsk />);
+
+    await askQuestion("Why?");
+    act(() => stream.sendEvent("question", makeAskedRound({ number: 2, question_text: "Why?" })));
+    const askedRound = (await screen.findByText("Why?")).closest("li");
+    act(() => stream.sendEvent("text", { type: "text", text: "Client meals are covered." }));
+    await screen.findByText("Client meals are covered.");
+
+    expect(scrollIntoView).toHaveBeenCalledOnce();
+    expect(scrollIntoView.mock.contexts[0]).toBe(askedRound);
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "start", behavior: "smooth" });
+  });
+
   it("shows the answer while it is generated, then the final round without a refetch", async () => {
     const stream = makeLiveEventStream();
     const bodies = mockQuestionStream(() => stream.response);

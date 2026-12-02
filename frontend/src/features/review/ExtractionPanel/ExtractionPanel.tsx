@@ -1,5 +1,7 @@
 "use client";
 
+import { Check, Pencil } from "lucide-react";
+
 import type { ExtractionRead } from "@/api/types";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -60,6 +62,7 @@ export function ExtractionPanel({
         <h2 className="font-medium">Fields</h2>
         {canEdit && (
           <Button variant="outline" size="sm" onClick={() => onEditingChange?.(!editing)}>
+            {editing ? <Check data-icon="inline-start" /> : <Pencil data-icon="inline-start" />}
             {editing ? "Done editing" : "Edit fields"}
           </Button>
         )}

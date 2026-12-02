@@ -94,7 +94,7 @@ function EarlierRounds({ rounds }: { rounds: ReviewRound[] }) {
   return (
     <Collapsible>
       <CollapsibleTrigger asChild>
-        <Button variant="outline" className="group w-full cursor-pointer justify-between">
+        <Button variant="outline" className="group w-full justify-between">
           <span className="flex items-center gap-2">
             <HistoryIcon />
             Earlier rounds ({rounds.length})

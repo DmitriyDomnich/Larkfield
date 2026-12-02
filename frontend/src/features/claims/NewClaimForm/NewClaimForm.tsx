@@ -1,5 +1,6 @@
 "use client";
 
+import { Send } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type SubmitEvent } from "react";
 
@@ -151,6 +152,7 @@ export function NewClaimForm() {
 
             <FormError message={submitError} />
             <Button type="submit" className="self-start" disabled={submitClaim.isPending}>
+              <Send data-icon="inline-start" />
               {submitClaim.isPending ? "Submitting…" : "Submit claim"}
             </Button>
             {submitClaim.isPending && uploadPercent !== null && (

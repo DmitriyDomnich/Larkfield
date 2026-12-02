@@ -1,4 +1,5 @@
 import { Loader2Icon } from "lucide-react";
+import type { Ref } from "react";
 
 import type { ChatRound } from "@/api/types";
 import { formatDateTime } from "@/lib/format";
@@ -15,13 +16,13 @@ const ANSWER_QUOTE_STATUS_NOTICES: Partial<Record<NonNullable<ChatRound["answer_
   unquoted: "This answer quotes no policy clause.",
 };
 
-export function ChatRoundItem({ round }: { round: ChatRound }) {
+export function ChatRoundItem({ round, ref }: { round: ChatRound; ref?: Ref<HTMLLIElement> }) {
   const isStreaming = round.answer_status === "streaming";
   const statusNotice = ANSWER_STATUS_NOTICES[round.answer_status];
   const quoteStatusNotice =
     !isStreaming && round.answer_quote_status ? ANSWER_QUOTE_STATUS_NOTICES[round.answer_quote_status] : undefined;
   return (
-    <li className="flex flex-col gap-2 rounded-lg border p-3 text-sm">
+    <li ref={ref} className="flex scroll-mt-14 flex-col gap-2 rounded-lg border p-3 text-sm">
       <div className="flex flex-col gap-0.5 border-b pb-2">
         <span className="text-muted-foreground text-xs">Asked {formatDateTime(round.asked_at)}</span>
         <p className="font-medium whitespace-pre-wrap">{round.question_text}</p>

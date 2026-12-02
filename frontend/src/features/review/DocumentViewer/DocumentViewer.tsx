@@ -1,5 +1,7 @@
 "use client";
 
+import { RotateCw } from "lucide-react";
+
 import { Button } from "@/components/ui/button";
 import type { ClaimRead } from "@/api/types";
 import { QueryState } from "@/components/widgets/QueryState/QueryState";
@@ -24,6 +26,7 @@ export function DocumentViewer({ claim }: { claim: ClaimRead }) {
           disabled={fileLink.isFetching}
           onClick={() => void fileLink.refetch()}
         >
+          <RotateCw data-icon="inline-start" />
           Reload document
         </Button>
       </div>

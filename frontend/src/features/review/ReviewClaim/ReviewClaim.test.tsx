@@ -301,15 +301,17 @@ describe("ReviewClaim", () => {
     );
     server.events.removeAllListeners("request:start");
     expect(screen.queryByRole("heading", { name: makeClaim().purpose })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ask the agent" })).not.toBeInTheDocument();
     expect(screen.queryByText("Ask about this proposal")).not.toBeInTheDocument();
     expect(requests.filter((path) => /\/(extraction|review|chat|file)$/.test(path))).toEqual([]);
   });
 
-  it("shows the conversation panel with the form on a claim the reviewer can decide", async () => {
+  it("opens the conversation with the form from the corner button on a claim the reviewer can decide", async () => {
     mockAllPanels();
     mockChatConversation([makeChatRound()]);
 
     renderWithClient(<ReviewClaim />);
+    await userEvent.click(await screen.findByRole("button", { name: "Ask the agent" }));
 
     expect(await screen.findByRole("heading", { name: "Ask about this proposal" })).toBeInTheDocument();
     expect(await screen.findByText("1 of 10 questions used")).toBeInTheDocument();
@@ -322,6 +324,7 @@ describe("ReviewClaim", () => {
     mockChatConversation([makeChatRound()]);
 
     renderWithClient(<ReviewClaim />);
+    await userEvent.click(await screen.findByRole("button", { name: "Ask the agent" }));
 
     expect(await screen.findByText("1 of 10 questions used")).toBeInTheDocument();
     expect(screen.getByText("Questions can be asked while the claim is in review.")).toBeInTheDocument();

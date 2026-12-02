@@ -1,5 +1,7 @@
 "use client";
 
+import { FunnelX } from "lucide-react";
+
 import type { ClaimStatus, UserRead } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -108,6 +110,7 @@ export function QueueFilters({ filters, users, usersFailed = false, onChange, on
       </div>
       {!isTodaysQueue(filters) && (
         <Button variant="outline" onClick={onClear}>
+          <FunnelX data-icon="inline-start" />
           Clear filters
         </Button>
       )}
