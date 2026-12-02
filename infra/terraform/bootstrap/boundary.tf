@@ -36,6 +36,12 @@ resource "aws_iam_policy" "boundary" {
         Resource = "arn:aws:s3vectors:${local.region}:${local.account_id}:bucket/${each.value}-*"
       },
       {
+        Sid      = "EnvironmentTables"
+        Effect   = "Allow"
+        Action   = ["dynamodb:Query", "dynamodb:PutItem", "dynamodb:UpdateItem"]
+        Resource = "arn:aws:dynamodb:${local.region}:${local.account_id}:table/${each.value}-*"
+      },
+      {
         Sid      = "EnvironmentSecrets"
         Effect   = "Allow"
         Action   = "secretsmanager:GetSecretValue"
