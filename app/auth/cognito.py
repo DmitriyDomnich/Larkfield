@@ -22,6 +22,7 @@ class UserNotFoundError(Exception):
 class DirectoryUser:
     sub: str
     email: str
+    is_enabled: bool = True
 
 
 class UserDirectory(Protocol):
@@ -80,7 +81,9 @@ class CognitoUserDirectory:
                     attributes = {a["Name"]: a["Value"] for a in user.get("Attributes", [])}
                     sub = attributes["sub"]
                     label = attributes.get("email") or user["Username"]
-                    users[sub] = DirectoryUser(sub=sub, email=label)
+                    users[sub] = DirectoryUser(
+                        sub=sub, email=label, is_enabled=user.get("Enabled", True)
+                    )
                 if not page.get("NextToken"):
                     break
                 request["NextToken"] = page["NextToken"]

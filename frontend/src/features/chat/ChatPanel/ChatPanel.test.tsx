@@ -139,6 +139,39 @@ describe("ChatPanel", () => {
     expect(conversationFetches()).toBe(1);
   });
 
+  it("keeps the final round when a conversation fetch started during the answer ends later", async () => {
+    const stream = makeLiveEventStream();
+    mockQuestionStream(() => stream.response);
+    let releaseSlowFetch = () => {};
+    let conversationFetches = 0;
+    server.use(
+      http.get("/claims/{claim_id}/chat", async ({ response }) => {
+        conversationFetches += 1;
+        if (conversationFetches === 1) return response(200).json({ question_limit: 10, questions_used: 0, rounds: [] });
+        await new Promise<void>((resolve) => (releaseSlowFetch = resolve));
+        return response(200).json({ question_limit: 10, questions_used: 1, rounds: [makeAskedRound()] });
+      }),
+    );
+    const { queryClient } = renderWithClient(<ChatPanel claimId={CLAIM_ID} canAsk />);
+
+    await askQuestion("Why?");
+    act(() => stream.sendEvent("question", makeAskedRound()));
+    await screen.findByText("Why?");
+    void queryClient.refetchQueries({ queryKey: ["claims", CLAIM_ID, "chat"] });
+    await waitFor(() => expect(conversationFetches).toBe(2));
+    act(() => {
+      stream.sendEvent("done", makeChatRound({ answer_blocks: [{ type: "text", text: "Client meals are covered." }] }));
+      stream.closeStream();
+    });
+    expect(await screen.findByText("Client meals are covered.")).toBeInTheDocument();
+
+    act(() => releaseSlowFetch());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(screen.queryByText("Answering…")).not.toBeInTheDocument();
+    expect(screen.getByText("Client meals are covered.")).toBeInTheDocument();
+  });
+
   it("refetches the conversation once when the stream ends without done", async () => {
     mockQuestionStream(() =>
       makeEventStreamResponse([

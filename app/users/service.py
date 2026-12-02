@@ -30,7 +30,9 @@ async def list_assignable_reviewers(
     directory: UserDirectory, submitter: CurrentUser
 ) -> list[DirectoryUser]:
     reviewers = await directory.list_users_in_roles((Role.REVIEWER,))
-    return _sort_by_email(user for user in reviewers if user.sub != submitter.sub)
+    return _sort_by_email(
+        user for user in reviewers if user.is_enabled and user.sub != submitter.sub
+    )
 
 
 def _sort_by_email(users: Iterable[DirectoryUser]) -> list[DirectoryUser]:

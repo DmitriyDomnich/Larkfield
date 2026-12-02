@@ -120,6 +120,7 @@ async def test_reviewer_can_submit_own_claim(api: AsyncClient, as_: Any) -> None
         pytest.param({}, "user-2", id="an-employee"),
         pytest.param({}, "admin-1", id="an-admin"),
         pytest.param({}, "unknown", id="unknown"),
+        pytest.param({}, "reviewer-disabled", id="a-disabled-reviewer"),
         pytest.param(REVIEWER, "reviewer-1", id="the-submitter"),
     ],
 )

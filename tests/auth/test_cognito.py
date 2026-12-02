@@ -87,3 +87,18 @@ async def test_list_users_labels_a_user_without_email_by_username(
     users = await directory.list_users_in_roles([Role.EMPLOYEE])
 
     assert users == [DirectoryUser("c", "imported-user")]
+
+
+async def test_list_users_marks_a_disabled_user(
+    directory: CognitoUserDirectory, stub: Stubber
+) -> None:
+    disabled = {**cognito_user("d", "d@example.com"), "Enabled": False}
+    enabled = {**cognito_user("e", "e@example.com"), "Enabled": True}
+    stub.add_response("list_users_in_group", {"Users": [disabled, enabled]})
+
+    users = await directory.list_users_in_roles([Role.REVIEWER])
+
+    assert sorted(users, key=lambda user: user.sub) == [
+        DirectoryUser("d", "d@example.com", is_enabled=False),
+        DirectoryUser("e", "e@example.com", is_enabled=True),
+    ]
