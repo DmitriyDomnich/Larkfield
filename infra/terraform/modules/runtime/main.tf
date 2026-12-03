@@ -6,6 +6,7 @@ locals {
   base_environment = merge(
     var.shared_environment,
     var.database_url == null ? {} : { DATABASE_URL = var.database_url },
+    { BOTOCORE_TCP_KEEPALIVE = "true" },
   )
   tasks = {
     api = {
@@ -103,6 +104,9 @@ resource "aws_ecs_task_definition" "task" {
       stopTimeout = each.key == "api" ? 30 : 120
       environment = [for name in sort(keys(each.value.environment)) : { name = name, value = each.value.environment[name] }]
       secrets     = [{ name = "PGPASSWORD", valueFrom = var.database_password_secret_arn }]
+      # the NAT gateway drops connections idle for 350 s and resets the next request on them;
+      # keepalive probes sooner keep pooled boto connections alive
+      systemControls = [{ namespace = "net.ipv4.tcp_keepalive_time", value = "120" }]
       logConfiguration = {
         logDriver = "awslogs"
         options = {
