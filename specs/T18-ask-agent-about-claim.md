@@ -67,7 +67,7 @@ sequenceDiagram
 ## Configuration
 
 - **API settings:** `CHAT_TABLE_NAME`, `REVIEW_MODEL_ID`, `POLICY_KB_ID`, `CHAT_QUESTION_LIMIT` (10), `DYNAMODB_ENDPOINT_URL` (empty on AWS); `.env.example`, compose `api`, Terraform api task.
-- **Terraform:** `modules/chat` (table `<project>-chat`: on-demand, TTL, PITR 35 days, deletion protection in prod; API policy `Query`/`PutItem`/`UpdateItem` + Bedrock); `modules/runtime` api-only environment; bootstrap boundary and deploy role allow the tables.
+- **Terraform:** `modules/chat` (table `<project>-chat`: on-demand, TTL, PITR 35 days, deletion protection in prod; API policy `Query`/`PutItem`/`UpdateItem` + Bedrock); `modules/runtime` api-only environment and TCP keepalive on every task (`BOTOCORE_TCP_KEEPALIVE`, `net.ipv4.tcp_keepalive_time` 120 s, under the NAT gateway's 350 s idle timeout); bootstrap boundary and deploy role allow the tables.
 - **Migration:** `claims.reviewer_sub` (nullable, indexed).
 - **Docker / CI:** `--timeout-graceful-shutdown 5`; DynamoDB Local in compose and CI; `make chat-table`.
 
@@ -119,4 +119,7 @@ Findings (full run): answers sometimes narrate tool use ("Let me search for one.
 
 ## Results
 
+- **Dev** (2026-12-02, deployed from `deploy-test-dev` with T17): the chat table, API policy and environment came up in one deploy after the bootstrap apply; a claim went through upload, extraction and review, and a question through CloudFront streamed word by word into the chat window. An answer naming clause 3.6 without quoting it was correctly marked "not backed by a verified quote".
+- **Dev** (2026-12-03): the first review after more than 350 s without one failed with `Connection reset by peer`. The NAT gateway had dropped the idle pooled connection to AgentCore, the client makes a single attempt, and the claim was reviewed only on the SQS redelivery 5 minutes later. With TCP keepalive on the ECS tasks, a claim uploaded after more than 6 idle minutes was reviewed on its first delivery.
+- **E2E** (local, 2026-12-02): all 8 scenarios passed; 1, 2, 5, 6 again after the chat moved into its window.
 - **Code review** (2026-12-02): fixed disabled reviewers being assignable, the review page rendering when `/me` fails, and a late conversation fetch replacing the final round. Not fixed by choice: the time limit while no text arrives, history across proposals, the final save on shutdown (Known gaps), and the DynamoDB Local placeholder keys.
