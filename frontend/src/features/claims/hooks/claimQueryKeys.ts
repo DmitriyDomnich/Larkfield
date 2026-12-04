@@ -7,4 +7,5 @@ export const claimQueryKeys = {
   fileLink: (claimId: string) => ["claims", claimId, "file"],
   extraction: (claimId: string) => ["claims", claimId, "extraction"],
   review: (claimId: string, status: ClaimStatus) => ["claims", claimId, "review", status],
+  chat: (claimId: string) => ["claims", claimId, "chat"],
 };

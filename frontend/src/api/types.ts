@@ -16,3 +16,6 @@ export type ProposalRead = Schemas["ProposalRead"];
 export type UserRead = Schemas["UserRead"];
 export type DocumentType = Schemas["DocumentType"];
 export type ExpenseCategory = Schemas["ExpenseCategory"];
+export type ChatRound = Schemas["ChatRound"];
+export type ChatAnswerBlock = ChatRound["answer_blocks"][number];
+export type ChatConversationRead = Schemas["ChatConversationRead"];

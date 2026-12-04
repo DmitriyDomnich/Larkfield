@@ -86,7 +86,7 @@ resource "aws_iam_policy" "deploy_resources" {
         Effect = "Allow"
         Action = [
           "s3:*", "sqs:*", "lambda:*", "ecr:*", "s3vectors:*", "secretsmanager:*", "sns:*",
-          "ssm:*", "logs:*", "rds:*", "ecs:*", "elasticloadbalancing:*",
+          "ssm:*", "logs:*", "rds:*", "ecs:*", "elasticloadbalancing:*", "dynamodb:*",
         ]
         Resource = [
           "arn:aws:s3:::${each.value}-*",
@@ -97,6 +97,7 @@ resource "aws_iam_policy" "deploy_resources" {
           "arn:aws:s3vectors:${local.region}:${local.account_id}:bucket/${each.value}-*",
           "arn:aws:secretsmanager:${local.region}:${local.account_id}:secret:${each.value}-*",
           "arn:aws:sns:${local.region}:${local.account_id}:${each.value}-*",
+          "arn:aws:dynamodb:${local.region}:${local.account_id}:table/${each.value}-*",
           "arn:aws:ssm:${local.region}:${local.account_id}:parameter/${each.value}/*",
           "arn:aws:logs:${local.region}:${local.account_id}:log-group:/ecs/${each.value}*",
           "arn:aws:logs:${local.region}:${local.account_id}:log-group:/aws/lambda/${each.value}-*",

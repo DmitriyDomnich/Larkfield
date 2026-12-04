@@ -1,3 +1,4 @@
+import { House } from "lucide-react";
 import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
@@ -12,7 +13,10 @@ export function NotFoundNotice() {
       </CardHeader>
       <CardContent>
         <Button asChild variant="outline">
-          <Link href="/">Go to your start page</Link>
+          <Link href="/">
+            <House data-icon="inline-start" />
+            Go to your start page
+          </Link>
         </Button>
       </CardContent>
     </Card>

@@ -1,5 +1,6 @@
 "use client";
 
+import { Save } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type SubmitEvent } from "react";
 
@@ -113,6 +114,7 @@ export function DecisionForm({
       <FormError message={correctionsBlocked && correctionsInvalid ? FIX_CORRECTIONS : null} />
       <FormError message={submitError} />
       <Button type="submit" className="self-start" disabled={decideClaim.isPending}>
+        <Save data-icon="inline-start" />
         {decideClaim.isPending ? "Saving…" : "Save decision"}
       </Button>
     </form>

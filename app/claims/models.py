@@ -53,8 +53,8 @@ class Claim(TimestampMixin, Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=func.gen_random_uuid())
-    # user id
     employee_sub: Mapped[str] = mapped_column(String(255), index=True)
+    reviewer_sub: Mapped[str | None] = mapped_column(String(255), index=True)
     purpose: Mapped[str] = mapped_column(Text)
     attendees: Mapped[list[dict[str, Any]]] = mapped_column(
         JSONB, server_default=text("'[]'::jsonb")

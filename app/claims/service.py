@@ -1,11 +1,12 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import ColumnElement, Select, func, select, update
+from sqlalchemy import ColumnElement, Select, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.auth.cognito import UserDirectory
 from app.auth.dependencies import CurrentUser
 from app.auth.roles import Role
 from app.claims.files import (
@@ -20,6 +21,7 @@ from app.claims.schemas import ClaimCreate, ClaimListQuery, FileLink, UploadForm
 from app.claims.status import ClaimStatus
 from app.claims.storage import ObjectStorage
 from app.core.config import Settings
+from app.users.service import list_assignable_reviewers
 
 
 class ClaimNotFoundError(Exception):
@@ -35,6 +37,10 @@ class InvalidTransitionError(Exception):
 
 class ConcurrentTransitionError(Exception):
     """The status changed between reading it and updating it."""
+
+
+class ReviewerNotAssignableError(Exception):
+    """The chosen reviewer is the submitter or not in the reviewer group."""
 
 
 class FileNotAvailableError(Exception):
@@ -74,9 +80,15 @@ async def transition(
         raise ConcurrentTransitionError(claim_id)
 
 
-def _visible_to(user: CurrentUser) -> list[ColumnElement[bool]]:
-    """Reviewers see every claim; anyone else only their own"""
-    return [] if user.role is Role.REVIEWER else [Claim.employee_sub == user.sub]
+def filter_open_to_reviewer(reviewer: CurrentUser) -> ColumnElement[bool]:
+    return or_(Claim.reviewer_sub == reviewer.sub, Claim.reviewer_sub.is_(None))
+
+
+def filter_visible_to(user: CurrentUser) -> ColumnElement[bool]:
+    """Everyone sees their own claims; reviewers also those assigned to them or to nobody"""
+    if user.role is not Role.REVIEWER:
+        return Claim.employee_sub == user.sub
+    return or_(Claim.employee_sub == user.sub, filter_open_to_reviewer(user))
 
 
 def _with_document() -> Select[Claim]:
@@ -88,7 +100,9 @@ def _with_document() -> Select[Claim]:
 
 
 async def get_claim(session: AsyncSession, user: CurrentUser, claim_id: uuid.UUID) -> Claim:
-    claim = await session.scalar(_with_document().where(Claim.id == claim_id, *_visible_to(user)))
+    claim = await session.scalar(
+        _with_document().where(Claim.id == claim_id, filter_visible_to(user))
+    )
     if claim is None:
         raise ClaimNotFoundError(claim_id)
     return claim
@@ -97,7 +111,7 @@ async def get_claim(session: AsyncSession, user: CurrentUser, claim_id: uuid.UUI
 async def list_claims(
     session: AsyncSession, user: CurrentUser, query: ClaimListQuery
 ) -> tuple[list[Claim], int]:
-    filters = _visible_to(user)
+    filters = [filter_visible_to(user)]
     if query.status:
         filters.append(Claim.status.in_(query.status))
     if query.submitted_after is not None:
@@ -121,13 +135,19 @@ async def list_claims(
 async def create_claim(
     session: AsyncSession,
     storage: ObjectStorage,
+    directory: UserDirectory,
     settings: Settings,
     user: CurrentUser,
     data: ClaimCreate,
 ) -> tuple[Claim, UploadForm]:
     """Create a claim in pending_upload and a form the browser uploads its file to S3 with."""
+    assignable_reviewers = await list_assignable_reviewers(directory, user)
+    if all(reviewer.sub != data.reviewer_sub for reviewer in assignable_reviewers):
+        raise ReviewerNotAssignableError(data.reviewer_sub)
+
     claim = Claim(
         employee_sub=user.sub,
+        reviewer_sub=data.reviewer_sub,
         purpose=data.purpose,
         attendees=[attendee.model_dump() for attendee in data.attendees],
         preapproval_ref=data.preapproval_ref,

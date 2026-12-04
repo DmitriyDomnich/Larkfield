@@ -53,6 +53,10 @@ jobs:
           --health-interval 2s
           --health-timeout 3s
           --health-retries 15
+      dynamodb:
+        image: amazon/dynamodb-local:3.3.2
+        ports:
+          - 8001:8000
     env:
       DATABASE_URL: postgresql://ci:ci@localhost:5432/larkfield_test
       APP_ENV: test

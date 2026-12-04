@@ -10,6 +10,7 @@ export type NewClaim = {
   purpose: string;
   attendees: Attendee[];
   preapproval_ref: string | null;
+  reviewer_sub: string;
   file: File;
   contentType: FileContentType;
 };

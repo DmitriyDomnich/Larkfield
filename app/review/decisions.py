@@ -1,16 +1,24 @@
 import logging
 import uuid
+from collections.abc import Iterable
 from typing import Any
 
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.auth.dependencies import CurrentUser
 from app.auth.roles import Role
 from app.claims.models import Claim
-from app.claims.service import ClaimNotFoundError, InvalidTransitionError, get_claim, transition
+from app.claims.service import (
+    ClaimNotFoundError,
+    InvalidTransitionError,
+    filter_open_to_reviewer,
+    filter_visible_to,
+    get_claim,
+    transition,
+)
 from app.claims.status import ClaimStatus
 from app.notifications.queue import ClaimNotification, NotifiedStatus, build_notification
 from app.review.claim_data import load_expense, with_corrections
@@ -50,13 +58,13 @@ class InvalidCorrectionsError(Exception):
 async def decide_claim(
     session: AsyncSession, reviewer: CurrentUser, claim_id: uuid.UUID, data: DecisionCreate
 ) -> tuple[ReviewerDecision, ClaimNotification]:
-    claim = await _lock_claim(session, claim_id)
+    claim = await _lock_claim(session, claim_id, filter_visible_to(reviewer))
     if claim is None:
         raise ClaimNotFoundError(claim_id)
     if claim.employee_sub == reviewer.sub:
         raise OwnClaimError(claim_id)
     target_status = DECIDED_STATUS[data.decision]
-    proposal = await _find_undecided_proposal(session, claim_id)
+    proposal = await find_undecided_proposal(session, claim_id)
     if claim.status is not ClaimStatus.IN_REVIEW or proposal is None:
         raise InvalidTransitionError(claim.status, target_status)
     differs = data.decision != proposal.decision
@@ -85,7 +93,7 @@ async def decide_claim(
 async def answer_claim(
     session: AsyncSession, employee: CurrentUser, claim_id: uuid.UUID, data: AnswerCreate
 ) -> ClaimAnswer:
-    claim = await _lock_claim(session, claim_id, owner=employee.sub)
+    claim = await _lock_claim(session, claim_id, Claim.employee_sub == employee.sub)
     if claim is None:
         raise ClaimNotFoundError(claim_id)
     reviewer_decision = await _find_unanswered_request(session, claim_id)
@@ -113,26 +121,44 @@ async def get_claim_review(
     session: AsyncSession, user: CurrentUser, claim_id: uuid.UUID
 ) -> ClaimReview:
     claim = await get_claim(session, user, claim_id)  # 404 unless the user may see the claim
-    proposals = await session.scalars(
+    scalars = await session.scalars(
         select(Proposal)
         .where(Proposal.claim_id == claim_id)
         .options(selectinload(Proposal.reviewer_decision).selectinload(ReviewerDecision.answer))
         .order_by(Proposal.created_at.desc(), Proposal.id.desc())
     )
+    proposals = scalars.all()
     shows_proposals = user.role is Role.REVIEWER and claim.employee_sub != user.sub
+    viewable_duplicates = (
+        await _find_viewable_duplicates(session, user, proposals) if shows_proposals else set()
+    )
     rounds = []
     for proposal in proposals:
         decision = proposal.reviewer_decision
         answer = decision.answer if decision else None
+        proposal_read = ProposalRead.model_validate(proposal)
+        proposal_read.duplicate_viewable = proposal.duplicate_of in viewable_duplicates
         rounds.append(
             ReviewRound(
                 proposal_id=proposal.id,
-                proposal=ProposalRead.model_validate(proposal) if shows_proposals else None,
+                proposal=proposal_read if shows_proposals else None,
                 decision=ReviewerDecisionRead.model_validate(decision) if decision else None,
                 answer=AnswerRead.model_validate(answer) if answer else None,
             )
         )
     return ClaimReview(claim_id=claim_id, rounds=rounds)
+
+
+async def _find_viewable_duplicates(
+    session: AsyncSession, reviewer: CurrentUser, proposals: Iterable[Proposal]
+) -> set[uuid.UUID]:
+    duplicate_ids = {proposal.duplicate_of for proposal in proposals if proposal.duplicate_of}
+    if not duplicate_ids:
+        return set()
+    viewable = await session.scalars(
+        select(Claim.id).where(Claim.id.in_(duplicate_ids), filter_open_to_reviewer(reviewer))
+    )
+    return set(viewable)
 
 
 async def _check_corrections(
@@ -149,15 +175,17 @@ async def _check_corrections(
 
 
 async def _lock_claim(
-    session: AsyncSession, claim_id: uuid.UUID, *, owner: str | None = None
+    session: AsyncSession, claim_id: uuid.UUID, allowed: ColumnElement[bool]
 ) -> Claim | None:
-    query = select(Claim).where(Claim.id == claim_id)
-    if owner is not None:
-        query = query.where(Claim.employee_sub == owner)
-    return await session.scalar(query.with_for_update().execution_options(populate_existing=True))
+    return await session.scalar(
+        select(Claim)
+        .where(Claim.id == claim_id, allowed)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
 
 
-async def _find_undecided_proposal(session: AsyncSession, claim_id: uuid.UUID) -> Proposal | None:
+async def find_undecided_proposal(session: AsyncSession, claim_id: uuid.UUID) -> Proposal | None:
     return await session.scalar(
         select(Proposal)
         .outerjoin(ReviewerDecision, ReviewerDecision.proposal_id == Proposal.id)

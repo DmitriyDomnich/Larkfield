@@ -95,9 +95,10 @@ async def create_claim_in_review(
     employee_sub: str = EMPLOYEE,
     decision: str = "approve",
     missing_information: Sequence[str] = (),
+    duplicate_of: uuid.UUID | None = None,
 ) -> uuid.UUID:
     claim_id = await extracted_claim(session, case_id, employee_sub=employee_sub)
-    await add_proposal(session, claim_id, decision, missing_information)
+    await add_proposal(session, claim_id, decision, missing_information, duplicate_of)
     await transition(session, claim_id, S.IN_REVIEW)
     await session.commit()
     return claim_id
@@ -108,6 +109,7 @@ async def add_proposal(
     claim_id: uuid.UUID,
     decision: str,
     missing_information: Sequence[str] = (),
+    duplicate_of: uuid.UUID | None = None,
 ) -> None:
     session.add(
         Proposal(
@@ -115,6 +117,7 @@ async def add_proposal(
             decision=Decision(decision),
             reasons=[{"clause_id": "2.2", "quote": "q", "explanation": "e"}],
             missing_information=list(missing_information),
+            duplicate_of=duplicate_of,
             ai_model=MODEL,
             # every row of a test shares one transaction, so now() would tie the rounds
             created_at=datetime.now(UTC),
@@ -137,6 +140,13 @@ async def create_needs_info_claim(
     )
     assert response.status_code == 201, response.text
     return claim_id
+
+
+async def assign_reviewer(
+    session: AsyncSession, claim_id: uuid.UUID, reviewer_sub: str | None
+) -> None:
+    (await load_claim(session, claim_id)).reviewer_sub = reviewer_sub
+    await session.commit()
 
 
 async def load_claim(session: AsyncSession, claim_id: uuid.UUID) -> Claim:
@@ -349,6 +359,38 @@ async def test_another_reviewer_can_decide_a_reviewers_claim(
     )
 
     assert response.status_code == 201
+
+
+async def test_a_claim_assigned_to_another_reviewer_is_not_found_and_stays_undecided(
+    api: AsyncClient, db_session: AsyncSession, as_: Any
+) -> None:
+    claim_id = await create_claim_in_review(db_session)
+    await assign_reviewer(db_session, claim_id, REVIEWER)
+    path, approve = f"/claims/{claim_id}/decision", {"decision": "approve"}
+
+    theirs = await api.post(path, json=approve, headers=as_("reviewer-2", "reviewer"))
+    status = (await load_claim(db_session, claim_id)).status
+    decisions = await list_decisions(db_session, claim_id)
+    mine = await api.post(path, json=approve, headers=as_(REVIEWER, "reviewer"))
+
+    assert theirs.status_code == 404
+    assert theirs.json() == {"detail": "Claim not found"}
+    assert (status, decisions) == (S.IN_REVIEW, [])
+    assert mine.status_code == 201
+
+
+async def test_the_reviewer_who_submitted_an_assigned_claim_still_gets_403(
+    api: AsyncClient, db_session: AsyncSession, reviewer: dict[str, str]
+) -> None:
+    claim_id = await create_claim_in_review(db_session, employee_sub=REVIEWER)
+    await assign_reviewer(db_session, claim_id, "reviewer-2")
+
+    response = await api.post(
+        f"/claims/{claim_id}/decision", json={"decision": "approve"}, headers=reviewer
+    )
+
+    assert response.status_code == 403
+    assert await list_decisions(db_session, claim_id) == []
 
 
 @pytest.mark.parametrize("status", [S.EXTRACTED, S.APPROVED, S.NEEDS_INFO, S.FAILED])
@@ -740,6 +782,63 @@ async def test_the_review_history_lists_every_round_newest_first(
     assert first["proposal"]["missing_information"] == ATTENDEES_MISSING
     assert first["decision"]["comment"] == "Please list the attendees."
     assert first["answer"]["message"] == "Added."
+
+
+@pytest.mark.parametrize(
+    ("assigned_to", "viewable"),
+    [(REVIEWER, True), (None, True), ("reviewer-2", False)],
+    ids=["mine", "nobody's", "another-reviewer's"],
+)
+async def test_a_duplicate_is_viewable_when_it_is_mine_or_nobodys(
+    api: AsyncClient,
+    db_session: AsyncSession,
+    reviewer: dict[str, str],
+    assigned_to: str | None,
+    viewable: bool,
+) -> None:
+    duplicate_id = await extracted_claim(db_session, "D04")
+    await assign_reviewer(db_session, duplicate_id, assigned_to)
+    claim_id = await create_claim_in_review(db_session, duplicate_of=duplicate_id)
+    await assign_reviewer(db_session, claim_id, REVIEWER)
+
+    response = await api.get(f"/claims/{claim_id}/review", headers=reviewer)
+
+    [round_] = response.json()["rounds"]
+    assert round_["proposal"]["duplicate_of"] == str(duplicate_id)
+    assert round_["proposal"]["duplicate_viewable"] is viewable
+
+
+async def test_each_rounds_duplicate_is_viewable_on_its_own(
+    api: AsyncClient, db_session: AsyncSession, reviewer: dict[str, str]
+) -> None:
+    theirs = await extracted_claim(db_session, "D04")
+    await assign_reviewer(db_session, theirs, "reviewer-2")
+    mine = await extracted_claim(db_session, "D04")
+    await assign_reviewer(db_session, mine, REVIEWER)
+    claim_id = await create_claim_in_review(db_session, duplicate_of=theirs)
+    await add_proposal(db_session, claim_id, "reject", duplicate_of=mine)
+    await add_proposal(db_session, claim_id, "approve")
+    await db_session.commit()
+
+    response = await api.get(f"/claims/{claim_id}/review", headers=reviewer)
+
+    assert [
+        (round_["proposal"]["duplicate_of"], round_["proposal"]["duplicate_viewable"])
+        for round_ in response.json()["rounds"]
+    ] == [(None, False), (str(mine), True), (str(theirs), False)]
+
+
+async def test_a_viewable_flag_does_not_widen_read_access(
+    api: AsyncClient, db_session: AsyncSession, reviewer: dict[str, str]
+) -> None:
+    duplicate_id = await extracted_claim(db_session, "D04")
+    await assign_reviewer(db_session, duplicate_id, "reviewer-2")
+    claim_id = await create_claim_in_review(db_session, duplicate_of=duplicate_id)
+    await assign_reviewer(db_session, claim_id, REVIEWER)
+
+    response = await api.get(f"/claims/{duplicate_id}", headers=reviewer)
+
+    assert response.status_code == 404
 
 
 async def test_the_employee_sees_decisions_and_answers_but_not_the_proposals(

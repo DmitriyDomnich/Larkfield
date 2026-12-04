@@ -3,37 +3,38 @@ data "aws_region" "current" {}
 locals {
   region = data.aws_region.current.region
   image  = "${aws_ecr_repository.app.repository_url}:${var.image_tag}"
-  api_environment = merge(
+  base_environment = merge(
     var.shared_environment,
     var.database_url == null ? {} : { DATABASE_URL = var.database_url },
+    { BOTOCORE_TCP_KEEPALIVE = "true" },
   )
   tasks = {
     api = {
       cpu         = 512
       memory      = 1024
       command     = null
-      environment = local.api_environment
+      environment = merge(local.base_environment, var.api_environment)
       role_arn    = aws_iam_role.api.arn
     }
     extraction-worker = {
       cpu         = 256
       memory      = 512
       command     = ["python", "-m", "app.extraction"]
-      environment = merge(local.api_environment, var.extraction_environment)
+      environment = merge(local.base_environment, var.extraction_environment)
       role_arn    = aws_iam_role.extraction_worker.arn
     }
     review-worker = {
       cpu         = 512
       memory      = 1024
       command     = ["python", "-m", "app.review"]
-      environment = merge(local.api_environment, var.review_environment)
+      environment = merge(local.base_environment, var.review_environment)
       role_arn    = aws_iam_role.review_worker.arn
     }
     migrate = {
       cpu         = 256
       memory      = 512
       command     = ["alembic", "upgrade", "head"]
-      environment = local.api_environment
+      environment = local.base_environment
       role_arn    = null
     }
   }
@@ -103,6 +104,9 @@ resource "aws_ecs_task_definition" "task" {
       stopTimeout = each.key == "api" ? 30 : 120
       environment = [for name in sort(keys(each.value.environment)) : { name = name, value = each.value.environment[name] }]
       secrets     = [{ name = "PGPASSWORD", valueFrom = var.database_password_secret_arn }]
+      # the NAT gateway drops connections idle for 350 s and resets the next request on them;
+      # keepalive probes sooner keep pooled boto connections alive
+      systemControls = [{ namespace = "net.ipv4.tcp_keepalive_time", value = "120" }]
       logConfiguration = {
         logDriver = "awslogs"
         options = {

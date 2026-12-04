@@ -1,5 +1,6 @@
 "use client";
 
+import { Send } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type SubmitEvent } from "react";
 
@@ -9,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Progress } from "@/components/ui/progress";
 import { Textarea } from "@/components/ui/textarea";
 import { BackLink } from "@/components/widgets/BackLink/BackLink";
@@ -21,24 +23,32 @@ import {
   getFileProblem,
   getPreapprovalProblem,
   getPurposeProblem,
+  getReviewerProblem,
   isAllowedFileType,
   toClaimDetails,
 } from "../claimFormRules";
+import { useReviewers } from "../hooks/useReviewers";
 import { useSubmitClaim } from "../hooks/useSubmitClaim";
 import { UploadFailedError } from "../uploadToS3";
 
 const UPLOAD_FAILED =
   "The file could not be uploaded. Check your connection and submit the claim again.";
 
-type FormProblems = Partial<Record<"purpose" | "attendees" | "preapprovalRef" | "file", string | null>>;
+const REVIEWERS_FAILED = "The reviewers could not be loaded. Reload the page.";
+
+type FormProblems = Partial<
+  Record<"purpose" | "attendees" | "preapprovalRef" | "reviewer" | "file", string | null>
+>;
 
 export function NewClaimForm() {
   const router = useRouter();
   const [uploadPercent, setUploadPercent] = useState<number | null>(null);
   const submitClaim = useSubmitClaim(setUploadPercent);
+  const reviewers = useReviewers();
   const [purpose, setPurpose] = useState("");
   const [attendees, setAttendees] = useState<Attendee[]>([]);
   const [preapprovalRef, setPreapprovalRef] = useState("");
+  const [reviewerSub, setReviewerSub] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [problems, setProblems] = useState<FormProblems>({});
 
@@ -48,6 +58,7 @@ export function NewClaimForm() {
       purpose: getPurposeProblem(purpose),
       attendees: getAttendeesProblem(attendees),
       preapprovalRef: getPreapprovalProblem(preapprovalRef),
+      reviewer: getReviewerProblem(reviewerSub),
       file: getFileProblem(file),
     };
     setProblems(found);
@@ -59,6 +70,7 @@ export function NewClaimForm() {
       {
         purpose: purpose.trim(),
         ...toClaimDetails(attendees, preapprovalRef),
+        reviewer_sub: reviewerSub,
         file,
         contentType: file.type,
       },
@@ -108,6 +120,26 @@ export function NewClaimForm() {
             </div>
 
             <div className="flex flex-col gap-1">
+              <Label htmlFor="reviewer">Reviewer</Label>
+              <NativeSelect
+                id="reviewer"
+                className="w-full"
+                value={reviewerSub}
+                onChange={(event) => setReviewerSub(event.target.value)}
+              >
+                <NativeSelectOption value="" disabled>
+                  {reviewers.isPending ? "Loading reviewers…" : "Choose a reviewer"}
+                </NativeSelectOption>
+                {reviewers.data?.map(({ sub, email }) => (
+                  <NativeSelectOption key={sub} value={sub}>
+                    {email}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+              <FormError message={reviewers.isError ? REVIEWERS_FAILED : problems.reviewer} />
+            </div>
+
+            <div className="flex flex-col gap-1">
               <Label htmlFor="file">Receipt or invoice (PDF, JPEG or PNG, up to 10 MB)</Label>
               <Input
                 id="file"
@@ -120,6 +152,7 @@ export function NewClaimForm() {
 
             <FormError message={submitError} />
             <Button type="submit" className="self-start" disabled={submitClaim.isPending}>
+              <Send data-icon="inline-start" />
               {submitClaim.isPending ? "Submitting…" : "Submit claim"}
             </Button>
             {submitClaim.isPending && uploadPercent !== null && (

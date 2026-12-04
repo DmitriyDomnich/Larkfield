@@ -16,6 +16,11 @@ class FakeUserDirectory:
         self.roles: dict[str, Role] = {"admin-1": Role.ADMIN, "user-1": Role.EMPLOYEE}
         self.revoked = False
         self.listed_roles: list[Role] = []
+        self.users = [
+            DirectoryUser("sub-z", "zoe@example.com"),
+            DirectoryUser("sub-a", "Adam@example.com"),
+            DirectoryUser("sub-m", "mia@example.com"),
+        ]
 
     async def get_email(self, access_token: str) -> str:
         if self.revoked:
@@ -29,11 +34,7 @@ class FakeUserDirectory:
 
     async def list_users_in_roles(self, roles: Iterable[Role]) -> list[DirectoryUser]:
         self.listed_roles = list(roles)
-        return [
-            DirectoryUser("sub-z", "zoe@example.com"),
-            DirectoryUser("sub-a", "Adam@example.com"),
-            DirectoryUser("sub-m", "mia@example.com"),
-        ]
+        return self.users
 
 
 @pytest.fixture
@@ -158,4 +159,30 @@ def test_only_reviewers_list_users(
 ) -> None:
     assert client.get("/users", headers=bearer(settings, groups=groups)).status_code == 403
     assert client.get("/users").status_code == 401
+    assert directory.listed_roles == []
+
+
+@pytest.mark.parametrize("groups", [["employee"], ["reviewer"]], ids=["employee", "reviewer"])
+def test_claim_submitters_list_the_other_enabled_reviewers_sorted_by_email(
+    client: TestClient, directory: FakeUserDirectory, settings: Settings, groups: list[str]
+) -> None:
+    directory.users.append(DirectoryUser("sub-d", "dana@example.com", is_enabled=False))
+
+    response = client.get("/reviewers", headers=bearer(settings, sub="sub-m", groups=groups))
+
+    assert response.status_code == 200
+    assert response.json() == [
+        {"sub": "sub-a", "email": "Adam@example.com"},
+        {"sub": "sub-z", "email": "zoe@example.com"},
+    ]
+    assert directory.listed_roles == [Role.REVIEWER]
+
+
+def test_admins_do_not_list_reviewers(
+    client: TestClient, directory: FakeUserDirectory, settings: Settings
+) -> None:
+    admin = bearer(settings, sub="admin-1", groups=["admin"])
+
+    assert client.get("/reviewers", headers=admin).status_code == 403
+    assert client.get("/reviewers").status_code == 401
     assert directory.listed_roles == []

@@ -78,6 +78,7 @@ export function makeProposal(changes: Partial<ProposalRead> = {}): ProposalRead 
     ],
     missing_information: [],
     duplicate_of: null,
+    duplicate_viewable: false,
     ai_model: "eu.anthropic.test-review-model",
     retrieved_clauses: ["3.1"],
     created_at: "2026-11-10T09:06:00Z",
@@ -122,4 +123,67 @@ export function mockExtraction(extraction: ExtractionRead = makeExtraction()) {
   server.use(
     http.get("/claims/{claim_id}/extraction", ({ response }) => response(200).json(extraction)),
   );
+}
+
+type ChatRound = components["schemas"]["ChatRound"];
+
+export function makeChatRound(changes: Partial<ChatRound> = {}): ChatRound {
+  return {
+    number: 1,
+    question_text: "Why?",
+    asked_by: "reviewer-1",
+    asked_at: "2026-11-10T09:10:00Z",
+    answer_blocks: [
+      { type: "text", text: "Client meals are covered up to EUR 80 per person.\n" },
+      { type: "quote", clause_id: "3.1", quote: "Client meals are reimbursable up to EUR 80 per person." },
+    ],
+    answer_status: "complete",
+    answer_quote_status: "quoted",
+    answer_updated_at: "2026-11-10T09:10:05Z",
+    ...changes,
+  };
+}
+
+export function mockChatConversation(rounds: ChatRound[] = [], questionLimit = 10) {
+  server.use(
+    http.get("/claims/{claim_id}/chat", ({ response }) =>
+      response(200).json({ questions_used: rounds.length, question_limit: questionLimit, rounds }),
+    ),
+  );
+}
+
+export function formatServerSentEvent(name: string, payload: unknown): string {
+  return `event: ${name}\ndata: ${JSON.stringify(payload)}\n\n`;
+}
+
+/** A text/event-stream response that sends each chunk as written, then ends */
+export function makeEventStreamResponse(chunks: string[]): Response {
+  const encoder = new TextEncoder();
+  const pending = [...chunks];
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      const chunk = pending.shift();
+      if (chunk === undefined) controller.close();
+      else controller.enqueue(encoder.encode(chunk));
+    },
+  });
+  return new Response(body, { headers: { "Content-Type": "text/event-stream" } });
+}
+
+/** A text/event-stream response the test writes to event by event */
+export function makeLiveEventStream() {
+  const encoder = new TextEncoder();
+  let streamController: ReadableStreamDefaultController<Uint8Array> | undefined;
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      streamController = controller;
+    },
+  });
+  return {
+    response: new Response(body, { headers: { "Content-Type": "text/event-stream" } }),
+    sendEvent: (name: string, payload: unknown) =>
+      streamController?.enqueue(encoder.encode(formatServerSentEvent(name, payload))),
+    sendChunk: (chunk: string) => streamController?.enqueue(encoder.encode(chunk)),
+    closeStream: () => streamController?.close(),
+  };
 }

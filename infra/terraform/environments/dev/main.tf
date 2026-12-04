@@ -113,6 +113,15 @@ module "review" {
   agent_runtime_arn = module.agent_runtime.runtime_arn
 }
 
+module "chat" {
+  source                       = "../../modules/chat"
+  project_name                 = local.name_prefix
+  iam_path                     = local.iam_path
+  bedrock_inference_profile_id = var.review_inference_profile_id
+  policy_knowledge_base_id     = module.knowledge_base.knowledge_base_ids["clause"]
+  deletion_protection          = false
+}
+
 module "agent_runtime" {
   source                       = "../../modules/agent_runtime"
   project_name                 = local.name_prefix
@@ -185,6 +194,11 @@ module "runtime" {
     NOTIFICATION_QUEUE_URL = module.notifications.queue_url
     FRONTEND_ORIGINS       = jsonencode(local.frontend_origins)
   }
+  api_environment = {
+    CHAT_TABLE_NAME = module.chat.table_name
+    REVIEW_MODEL_ID = var.review_inference_profile_id
+    POLICY_KB_ID    = module.knowledge_base.knowledge_base_ids["clause"]
+  }
   extraction_environment = {
     EXTRACTION_QUEUE_URL = module.extraction.queue_url
     BEDROCK_MODEL_ID     = var.bedrock_inference_profile_id
@@ -198,6 +212,7 @@ module "runtime" {
   api_policy_arns = {
     documents     = module.documents.api_policy_arn
     review        = module.review.api_policy_arn
+    chat          = module.chat.api_policy_arn
     notifications = module.notifications.sender_policy_arn
   }
   extraction_policy_arns = {

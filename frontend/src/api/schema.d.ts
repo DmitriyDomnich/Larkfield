@@ -61,6 +61,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/reviewers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the reviewers a claim can be assigned to
+         * @description Employees and reviewers. Every reviewer but the caller, sorted by email.
+         */
+        get: operations["list_reviewers_reviewers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/users/{sub}/role": {
         parameters: {
             query?: never;
@@ -87,13 +107,13 @@ export interface paths {
         };
         /**
          * List claims
-         * @description Employees see their own claims, reviewers all claims; newest first. `submitted_after` (inclusive) and `submitted_before` (exclusive) need a time zone.
+         * @description Employees see their own claims; reviewers also the claims assigned to them and those with no reviewer. Newest first. `submitted_after` (inclusive) and `submitted_before` (exclusive) need a time zone.
          */
         get: operations["list_claims_claims_get"];
         put?: never;
         /**
          * Submit a claim
-         * @description Creates the claim in `pending_upload` and returns a presigned S3 form. Upload the file to `upload.url` as multipart/form-data with every entry of `upload.fields` before the file. The upload starts processing by itself: poll `GET /claims/{id}` to follow the status (`uploaded`, `extracting`, then `extracted` or `failed` with a reason).
+         * @description `reviewer_sub` is the reviewer who decides the claim, one of `GET /reviewers`. Creates the claim in `pending_upload` and returns a presigned S3 form. Upload the file to `upload.url` as multipart/form-data with every entry of `upload.fields` before the file. The upload starts processing by itself: poll `GET /claims/{id}` to follow the status (`uploaded`, `extracting`, then `extracted` or `failed` with a reason).
          */
         post: operations["create_claim_claims_post"];
         delete?: never;
@@ -219,6 +239,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/claims/{claim_id}/chat/questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask the agent about a claim's proposal
+         * @description Reviewers only, never on their own claim, while it is `in_review`. The answer streams as server-sent events: `question` (the stored round), `text` and `quote` (checked against the policy) as they are written, and `done` (the final round). A cut connection ends the answer: it is stored as `interrupted` with the text written so far.
+         */
+        post: operations["ask_chat_question_claims__claim_id__chat_questions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/claims/{claim_id}/chat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the conversation about a claim
+         * @description Reviewers only, never on their own claim; in any status.
+         */
+        get: operations["get_chat_conversation_claims__claim_id__chat_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -265,6 +325,81 @@ export interface components {
             /** Company */
             company: string;
         };
+        /**
+         * ChatAnswerQuoteBlock
+         * @description A quote that was found verbatim in its clause
+         */
+        ChatAnswerQuoteBlock: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "quote";
+            /** Clause Id */
+            clause_id: string;
+            /** Quote */
+            quote: string;
+        };
+        /**
+         * ChatAnswerQuoteStatus
+         * @enum {string}
+         */
+        ChatAnswerQuoteStatus: "quoted" | "unverified" | "unquoted";
+        /**
+         * ChatAnswerStatus
+         * @enum {string}
+         */
+        ChatAnswerStatus: "streaming" | "complete" | "interrupted" | "failed";
+        /** ChatAnswerTextBlock */
+        ChatAnswerTextBlock: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "text";
+            /** Text */
+            text: string;
+        };
+        /** ChatConversationRead */
+        ChatConversationRead: {
+            /** Questions Used */
+            questions_used: number;
+            /** Question Limit */
+            question_limit: number;
+            /**
+             * Rounds
+             * @description In the order they were asked
+             */
+            rounds: components["schemas"]["ChatRound"][];
+        };
+        /** ChatQuestionCreate */
+        ChatQuestionCreate: {
+            /** Question Text */
+            question_text: string;
+        };
+        /** ChatRound */
+        ChatRound: {
+            /** Number */
+            number: number;
+            /** Question Text */
+            question_text: string;
+            /** Asked By */
+            asked_by: string;
+            /**
+             * Asked At
+             * Format: date-time
+             */
+            asked_at: string;
+            /** Answer Blocks */
+            answer_blocks: (components["schemas"]["ChatAnswerTextBlock"] | components["schemas"]["ChatAnswerQuoteBlock"])[];
+            answer_status: components["schemas"]["ChatAnswerStatus"];
+            answer_quote_status?: components["schemas"]["ChatAnswerQuoteStatus"] | null;
+            /**
+             * Answer Updated At
+             * Format: date-time
+             */
+            answer_updated_at: string;
+        };
         /** ClaimCreate */
         ClaimCreate: {
             /** Purpose */
@@ -276,6 +411,11 @@ export interface components {
             attendees: components["schemas"]["Attendee"][];
             /** Preapproval Ref */
             preapproval_ref?: string | null;
+            /**
+             * Reviewer Sub
+             * @description One of `GET /reviewers`
+             */
+            reviewer_sub: string;
             file: components["schemas"]["FileSpec"];
         };
         /** ClaimCreated */
@@ -547,6 +687,12 @@ export interface components {
             missing_information: string[];
             /** Duplicate Of */
             duplicate_of: string | null;
+            /**
+             * Duplicate Viewable
+             * @description The `duplicate_of` claim is assigned to the caller or to nobody
+             * @default false
+             */
+            duplicate_viewable: boolean;
             /** Ai Model */
             ai_model: string;
             /** Retrieved Clauses */
@@ -725,6 +871,26 @@ export interface operations {
         };
     };
     list_users_users_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserRead"][];
+                };
+            };
+        };
+    };
+    list_reviewers_reviewers_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -1232,6 +1398,135 @@ export interface operations {
                 };
             };
             /** @description The caller's role may not use this endpoint, or a reviewer decides their own claim */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description No such claim, or the caller may not see it (the two are indistinguishable) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ask_chat_question_claims__claim_id__chat_questions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                claim_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatQuestionCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": unknown;
+                };
+            };
+            /** @description Missing or invalid access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description The caller is not a reviewer, or submitted this claim */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description No such claim, or the caller may not see it (the two are indistinguishable) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description The claim is not in review, or has no questions left */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["ErrorDetail"];
+                };
+            };
+        };
+    };
+    get_chat_conversation_claims__claim_id__chat_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                claim_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatConversationRead"];
+                };
+            };
+            /** @description Missing or invalid access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorDetail"];
+                };
+            };
+            /** @description The caller is not a reviewer, or submitted this claim */
             403: {
                 headers: {
                     [name: string]: unknown;

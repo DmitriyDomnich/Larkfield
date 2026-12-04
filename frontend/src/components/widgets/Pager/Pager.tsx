@@ -1,3 +1,5 @@
+import { ChevronLeft, ChevronRight } from "lucide-react";
+
 import { Button } from "@/components/ui/button";
 
 type PagerProps = {
@@ -21,6 +23,7 @@ export function Pager({ offset, limit, total, onOffsetChange }: PagerProps) {
           disabled={offset === 0}
           onClick={() => onOffsetChange(Math.max(0, offset - limit))}
         >
+          <ChevronLeft data-icon="inline-start" />
           Previous
         </Button>
         <Button
@@ -30,6 +33,7 @@ export function Pager({ offset, limit, total, onOffsetChange }: PagerProps) {
           onClick={() => onOffsetChange(offset + limit)}
         >
           Next
+          <ChevronRight data-icon="inline-end" />
         </Button>
       </div>
     </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { LogOut } from "lucide-react";
 import { signOut } from "aws-amplify/auth";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -57,6 +58,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="ml-auto flex items-center gap-3 text-sm">
             {me.data && <span className="text-muted-foreground">{me.data.email}</span>}
             <Button variant="outline" size="sm" onClick={() => void signOut()}>
+              <LogOut data-icon="inline-start" />
               Sign out
             </Button>
           </div>

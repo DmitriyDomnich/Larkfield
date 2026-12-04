@@ -1,7 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, delay, http as s3Http } from "msw";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { GENERIC_ERROR } from "@/api/errors";
 import { CLAIM_ID, makeClaim } from "@/test/fixtures";
@@ -16,6 +16,15 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: navigation.push })
 const UPLOAD_URL = "https://documents.test/";
 const UPLOAD_FIELDS = { key: `claims/${CLAIM_ID}/doc`, "Content-Type": "application/pdf", policy: "p" };
 const PDF = new File(["%PDF-1.7"], "receipt.pdf", { type: "application/pdf" });
+
+const REVIEWERS = [
+  { sub: "reviewer-1", email: "adam@example.com" },
+  { sub: "reviewer-2", email: "mia@example.com" },
+];
+
+beforeEach(() => {
+  server.use(http.get("/reviewers", ({ response }) => response(200).json(REVIEWERS)));
+});
 
 function mockCreateClaim() {
   const bodies: unknown[] = [];
@@ -55,13 +64,20 @@ function mockS3(status = 204) {
   return fieldOrder;
 }
 
-async function fillValidForm(user = userEvent.setup()) {
+async function fillFormWithoutReviewer(user = userEvent.setup()) {
   await user.type(screen.getByLabelText("Business purpose"), "Dinner with Meridian Health");
   await user.click(screen.getByRole("button", { name: "Add attendee" }));
   await user.type(screen.getByLabelText("Attendee 1 name"), "J. Weber");
   await user.type(screen.getByLabelText("Attendee 1 company"), "Meridian Health");
   await user.type(screen.getByLabelText(/Pre-approval reference/), "PA-2026-114");
   await user.upload(screen.getByLabelText(/Receipt or invoice/), PDF);
+  return user;
+}
+
+async function fillValidForm(user = userEvent.setup()) {
+  await fillFormWithoutReviewer(user);
+  await screen.findByRole("option", { name: "mia@example.com" });
+  await user.selectOptions(screen.getByLabelText("Reviewer"), "mia@example.com");
   return user;
 }
 
@@ -83,8 +99,57 @@ describe("NewClaimForm", () => {
     expect(screen.getByText(/business purpose in 10 to 500 characters/)).toBeInTheDocument();
     expect(screen.getByText("Give every attendee a name and a company.")).toBeInTheDocument();
     expect(screen.getByText("Use the format PA-2026-114.")).toBeInTheDocument();
+    expect(screen.getByText("Choose a reviewer.")).toBeInTheDocument();
     expect(screen.getByText("Upload a PDF, JPEG or PNG file.")).toBeInTheDocument();
     expect(bodies).toEqual([]);
+  });
+
+  it("lists the reviewers by email with none chosen", async () => {
+    renderWithClient(<NewClaimForm />);
+
+    expect(await screen.findByRole("option", { name: "adam@example.com" })).toHaveValue("reviewer-1");
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+      "Choose a reviewer",
+      "adam@example.com",
+      "mia@example.com",
+    ]);
+    expect(screen.getByLabelText("Reviewer")).toHaveValue("");
+  });
+
+  it("sends nothing while the reviewer is the only field missing", async () => {
+    const bodies = mockCreateClaim();
+    renderWithClient(<NewClaimForm />);
+
+    const user = await fillFormWithoutReviewer();
+    await user.click(screen.getByRole("button", { name: "Submit claim" }));
+
+    expect(screen.getByText("Choose a reviewer.")).toBeInTheDocument();
+    expect(bodies).toEqual([]);
+  });
+
+  it("says when the reviewers cannot be loaded", async () => {
+    server.use(
+      http.get("/reviewers", ({ response }) => response.untyped(HttpResponse.text("", { status: 500 }))),
+    );
+    renderWithClient(<NewClaimForm />);
+
+    expect(
+      await screen.findByText("The reviewers could not be loaded. Reload the page."),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the API's message when it refuses the reviewer", async () => {
+    const message = "This reviewer cannot review the claim. Choose another reviewer.";
+    server.use(
+      http.post("/claims", ({ response }) => response(422).json({ detail: message })),
+    );
+    renderWithClient(<NewClaimForm />);
+
+    const user = await fillValidForm();
+    await user.click(screen.getByRole("button", { name: "Submit claim" }));
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(navigation.push).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -149,6 +214,7 @@ describe("NewClaimForm", () => {
         purpose: "Dinner with Meridian Health",
         attendees: [{ name: "J. Weber", company: "Meridian Health" }],
         preapproval_ref: "PA-2026-114",
+        reviewer_sub: "reviewer-2",
         file: { filename: "receipt.pdf", content_type: "application/pdf", size_bytes: PDF.size },
       },
     ]);

@@ -1,3 +1,5 @@
+import { Trash2, UserPlus } from "lucide-react";
+
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -41,6 +43,7 @@ export function AttendeesFields({ attendees, onChange }: AttendeesFieldsProps) {
             variant="ghost"
             onClick={() => onChange(attendees.filter((_, i) => i !== index))}
           >
+            <Trash2 data-icon="inline-start" />
             Remove
           </Button>
         </div>
@@ -52,6 +55,7 @@ export function AttendeesFields({ attendees, onChange }: AttendeesFieldsProps) {
         className="self-start mt-2"
         onClick={() => onChange([...attendees, { name: "", company: "" }])}
       >
+        <UserPlus data-icon="inline-start" />
         Add attendee
       </Button>
     </fieldset>

@@ -51,3 +51,5 @@ async def get_session(
 
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
+# closed before the response is sent, for a response that streams
+FunctionSessionDep = Annotated[AsyncSession, Depends(get_session, scope="function")]

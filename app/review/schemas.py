@@ -126,6 +126,10 @@ class ProposalRead(BaseModel):
     reasons: list[Reason]
     missing_information: list[str]
     duplicate_of: uuid.UUID | None
+    duplicate_viewable: bool = Field(
+        default=False,
+        description="The `duplicate_of` claim is assigned to the caller or to nobody",
+    )
     ai_model: str
     retrieved_clauses: list[str]
     created_at: datetime
