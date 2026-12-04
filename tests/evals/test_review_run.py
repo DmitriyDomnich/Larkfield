@@ -6,16 +6,18 @@ from pathlib import Path
 import pytest
 
 import evals.review.__main__ as review_cli
+from app.core.metrics import BedrockRunError, TokenUsage
 from app.review.agent import (
     NoValidProposal,
     ReviewOutcome,
     StrandsReviewAgent,
     ValidProposal,
 )
-from app.review.agentcore.client import AgentCoreClient
+from app.review.agentcore.client import AgentCoreClient, RuntimeInvocationError
 from app.review.claim_data import ClaimUnderReview
 from app.review.claims_history import PossibleClaimDuplicate
 from app.review.models import Decision
+from app.review.prompts import PROPOSAL_TOOL, SEARCH_POLICY_TOOL
 from evals.generator.build import load_label
 from evals.review.cases import ReviewCase, case_claim_id, claim_for, select_cases
 from evals.review.history import RunHistory
@@ -26,7 +28,15 @@ from evals.review.scoring import score_run
 from evals.review.settings import ReviewEvalSettings
 from tests.evals.review_fakes import CASES, MODEL, POLICY, proposal, result, run_results
 from tests.evals.test_review_scoring import mixed_run
-from tests.review.fakes import RUNTIME_ARN, FakeAgent
+from tests.review.fakes import (
+    CACHED_SYSTEM_BLOCKS,
+    RUNTIME_ARN,
+    FakeAgent,
+    FakeRetriever,
+    ScriptedModel,
+    kb_clause,
+    proposal_input,
+)
 
 BY_ID = {case.id: case for case in CASES}
 
@@ -40,15 +50,21 @@ def valid(decision: str = "reject", *clause_ids: str) -> ValidProposal:
 
 
 class FakeAgentBuilder:
-    """Stands in for build_agent; records whether it was asked for AgentCore"""
+    """Stands in for build_agent; records whether it was asked for AgentCore and prompt caching"""
 
     def __init__(self) -> None:
         self.through_agentcore: list[bool] = []
+        self.prompt_cache: list[bool] = []
 
     def __call__(
-        self, settings: ReviewEvalSettings, history: RunHistory, through_agentcore: bool = False
+        self,
+        settings: ReviewEvalSettings,
+        history: RunHistory,
+        through_agentcore: bool = False,
+        prompt_cache: bool = True,
     ) -> FakeAgent:
         self.through_agentcore.append(through_agentcore)
+        self.prompt_cache.append(prompt_cache)
         return FakeAgent(valid())
 
 
@@ -110,6 +126,49 @@ async def test_run_records_proposals_failures_and_errors() -> None:
     assert (second.proposal, second.retrieved_clauses) == (None, None)
     assert second.failure == "no valid proposal, stop reason end_turn"
     assert third.failure == "error: RuntimeError"
+
+
+async def test_run_records_each_cases_tokens_also_of_failed_cases() -> None:
+    agent = FakeAgent(
+        dataclasses.replace(valid("approve"), usage=TokenUsage(9000, 800, 4400, 2200)),
+        NoValidProposal("limit_turns", TokenUsage(7000, 600, 6600, 0)),
+        BedrockRunError(TokenUsage(3000, 100, 2200, 10)),
+        RuntimeError("failed before the first model call"),
+    )
+
+    results = await run_cases(agent, RunHistory(), cases("D01", "D02", "D03", "D04"), MODEL)
+
+    assert [r.usage for r in results.cases] == [
+        TokenUsage(9000, 800, 4400, 2200),
+        TokenUsage(7000, 600, 6600, 0),
+        TokenUsage(3000, 100, 2200, 10),
+        TokenUsage(),
+    ]
+
+
+async def test_a_case_the_runtime_gave_no_answer_for_has_unknown_tokens() -> None:
+    agent = FakeAgent(RuntimeInvocationError())
+
+    results = await run_cases(agent, RunHistory(), cases("D01"), MODEL)
+
+    assert results.cases[0].failure == "error: RuntimeInvocationError"
+    assert results.cases[0].usage is None
+
+
+async def test_a_proposal_from_another_model_stops_the_run() -> None:
+    other_model = dataclasses.replace(valid("approve"), model="eu.other-model")
+
+    with pytest.raises(ValueError, match=f"used eu.other-model, REVIEW_MODEL_ID is {MODEL}"):
+        await run_cases(FakeAgent(other_model), RunHistory(), cases("D01"), MODEL)
+
+
+async def test_run_records_whether_prompt_caching_was_on() -> None:
+    cached = await run_cases(FakeAgent(valid()), RunHistory(), cases("D01"), MODEL)
+    uncached = await run_cases(
+        FakeAgent(valid()), RunHistory(), cases("D01"), MODEL, prompt_cache=False
+    )
+
+    assert (cached.prompt_cache, uncached.prompt_cache) == (True, False)
 
 
 async def test_d17_finds_d01_reviewed_earlier_in_the_run() -> None:
@@ -191,6 +250,28 @@ def test_results_round_trip(tmp_path: Path) -> None:
     assert load_results(path) == results
 
 
+def test_token_usage_survives_the_results_file(tmp_path: Path) -> None:
+    path = tmp_path / "review-2026-11-13-1000.json"
+    usage = TokenUsage(9000, 800, 4400, 2200)
+    save_results(run_results(result("D01", None, failure="x", usage=usage)), path)
+
+    assert load_results(path).cases[0].usage == usage
+
+
+def test_older_results_read_as_cached_without_usage() -> None:
+    data = mixed_run().model_dump(mode="json")
+    del data["prompt_cache"]
+    del data["is_partial"]
+    for case in data["cases"]:
+        del case["usage"]
+
+    results = RunResults.model_validate(data)
+
+    assert results.prompt_cache is True
+    assert results.is_partial is False
+    assert [case.usage for case in results.cases] == [None] * 6
+
+
 def test_latest_results_is_the_newest_run_of_the_set(tmp_path: Path) -> None:
     assert latest_results("dev", tmp_path) is None
     older = mixed_run()
@@ -220,6 +301,61 @@ def test_latest_results_skips_agentcore_runs(tmp_path: Path) -> None:
     save_results(agentcore, tmp_path / "review-agentcore-2026-11-14-0900.json")
 
     assert latest_results("dev", tmp_path) == tmp_path / "review-2026-11-13-1000.json"
+
+
+def test_latest_results_skips_runs_without_prompt_caching(tmp_path: Path) -> None:
+    cached = mixed_run()
+    a_day_later = cached.started_at + timedelta(days=1)
+    uncached = cached.model_copy(update={"started_at": a_day_later, "prompt_cache": False})
+    save_results(cached, tmp_path / "review-2026-11-13-1000.json")
+    save_results(uncached, tmp_path / "review-no-prompt-cache-2026-11-14-0900.json")
+
+    assert latest_results("dev", tmp_path) == tmp_path / "review-2026-11-13-1000.json"
+
+
+def test_latest_results_skips_partial_runs(tmp_path: Path) -> None:
+    complete = mixed_run()
+    a_day_later = complete.started_at + timedelta(days=1)
+    recheck = complete.model_copy(update={"started_at": a_day_later, "is_partial": True})
+    save_results(complete, tmp_path / "review-2026-11-13-1000.json")
+    save_results(recheck, tmp_path / "review-2026-11-14-0900.json")
+
+    assert latest_results("dev", tmp_path) == tmp_path / "review-2026-11-13-1000.json"
+
+
+def test_latest_results_is_the_newest_run_after_a_case_left_the_set(tmp_path: Path) -> None:
+    older = mixed_run()
+    newer = older.model_copy(
+        update={"started_at": older.started_at + timedelta(days=1), "cases": older.cases[:-1]}
+    )
+    save_results(older, tmp_path / "review-2026-11-13-1000.json")
+    save_results(newer, tmp_path / "review-2026-11-14-0900.json")
+
+    assert latest_results("dev", tmp_path) == tmp_path / "review-2026-11-14-0900.json"
+
+
+@pytest.mark.parametrize(
+    ("selection", "is_partial"),
+    [
+        (["--ids", "D01"], True),
+        (["--cases", "1"], True),
+        (["--cases", str(len(CASES) - 1)], True),
+        (["--cases", str(len(CASES))], False),
+        (["--ids", ",".join(BY_ID)], False),
+        ([], False),
+    ],
+    ids=["ids", "cases", "all but one", "every case", "every id", "whole set"],
+)
+def test_cli_records_whether_the_run_is_partial(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, selection: list[str], is_partial: bool
+) -> None:
+    eval_settings(monkeypatch, tmp_path)
+    monkeypatch.setattr(review_cli, "build_agent", FakeAgentBuilder())
+
+    assert review_cli.main(selection) == 0
+
+    [results_path] = tmp_path.glob("review-*.json")
+    assert load_results(results_path).is_partial is is_partial
 
 
 def test_results_without_a_case_set_are_dev() -> None:
@@ -404,3 +540,70 @@ def test_build_agent_through_agentcore_calls_the_runtime_from_the_settings() -> 
     agent = review_cli.build_agent(settings, RunHistory(), through_agentcore=True)
 
     assert isinstance(agent, AgentCoreClient)
+
+
+def test_cli_without_prompt_cache_passes_and_records_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_settings(monkeypatch, tmp_path)
+    builder = FakeAgentBuilder()
+    monkeypatch.setattr(review_cli, "build_agent", builder)
+
+    assert review_cli.main(["--cases", "1", "--no-prompt-cache"]) == 0
+
+    assert builder.prompt_cache == [False]
+    [results_path] = tmp_path.glob("review-no-prompt-cache-*.json")
+    assert load_results(results_path).prompt_cache is False
+    assert "Prompt caching off." in results_path.with_suffix(".md").read_text("utf-8")
+
+
+def test_cli_caches_by_default(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    eval_settings(monkeypatch, tmp_path)
+    builder = FakeAgentBuilder()
+    monkeypatch.setattr(review_cli, "build_agent", builder)
+
+    assert review_cli.main(["--cases", "1"]) == 0
+
+    assert builder.prompt_cache == [True]
+    [results_path] = tmp_path.glob("review-*.json")
+    assert "no-prompt-cache" not in results_path.name
+    assert load_results(results_path).prompt_cache is True
+    assert "Prompt caching on." in results_path.with_suffix(".md").read_text("utf-8")
+
+
+def test_cli_refuses_no_prompt_cache_through_agentcore(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_settings(monkeypatch, tmp_path)
+    monkeypatch.setenv("REVIEW_AGENT_RUNTIME_ARN", RUNTIME_ARN)
+    builder = FakeAgentBuilder()
+    monkeypatch.setattr(review_cli, "build_agent", builder)
+
+    with pytest.raises(SystemExit):
+        review_cli.main(["--cases", "1", "--agentcore", "--no-prompt-cache"])
+
+    assert builder.prompt_cache == []
+
+
+@pytest.mark.parametrize(
+    ("prompt_cache", "system_blocks"),
+    [(True, CACHED_SYSTEM_BLOCKS), (False, CACHED_SYSTEM_BLOCKS[:1])],
+    ids=["cached", "uncached"],
+)
+async def test_the_evals_agent_sends_the_cache_point_unless_turned_off(
+    monkeypatch: pytest.MonkeyPatch, prompt_cache: bool, system_blocks: list[dict[str, object]]
+) -> None:
+    approve = proposal_input("approve", [("2.1", "lunch EUR 25, dinner EUR 45")])
+    model = ScriptedModel((SEARCH_POLICY_TOOL, {"query": "lunch limit"}), (PROPOSAL_TOOL, approve))
+    monkeypatch.setattr(review_cli, "BedrockModel", lambda **_: model)
+    monkeypatch.setattr(
+        review_cli, "BedrockPolicyRetriever", lambda *_: FakeRetriever([kb_clause("2.1")])
+    )
+    settings = ReviewEvalSettings(
+        aws_region="eu-central-1", review_model_id=MODEL, policy_kb_id="kb-test"
+    )
+
+    agent = review_cli.build_agent(settings, RunHistory(), prompt_cache=prompt_cache)
+    await agent.review(claim_for(BY_ID["D01"]))
+
+    assert [call.system_blocks for call in model.calls] == [system_blocks] * 2

@@ -9,7 +9,11 @@ from botocore.exceptions import ReadTimeoutError
 
 from app.core.metrics import BedrockRunError, TokenUsage
 from app.review.agent import NoValidProposal, ValidProposal
-from app.review.agentcore.client import RUNTIME_CLIENT_CONFIG, AgentCoreClient
+from app.review.agentcore.client import (
+    RUNTIME_CLIENT_CONFIG,
+    AgentCoreClient,
+    RuntimeInvocationError,
+)
 from app.review.agentcore.contract import (
     ErrorResponse,
     NoProposalResponse,
@@ -46,7 +50,7 @@ PROPOSAL = ProposalResponse(
     proposal=ReviewProposal.model_validate(proposal_input()),
     retrieved_clauses=["FAQ-13", "2.1"],
     model=MODEL,
-    usage=TokenUsage(1200, 300),
+    usage=TokenUsage(1200, 300, 4400, 2200),
 )
 
 
@@ -100,25 +104,27 @@ async def test_a_proposal_maps_to_a_valid_proposal_with_its_tokens() -> None:
     assert outcome.proposal.decision is Decision.APPROVE
     assert outcome.retrieved_clauses == ["FAQ-13", "2.1"]
     assert outcome.model == MODEL
-    assert outcome.usage == TokenUsage(1200, 300)
+    assert outcome.usage == TokenUsage(1200, 300, 4400, 2200)
 
 
 async def test_no_proposal_maps_to_no_valid_proposal_with_its_tokens() -> None:
-    answer = NoProposalResponse(detail="stop reason limit_turns", usage=TokenUsage(90, 12))
+    answer = NoProposalResponse(
+        detail="stop reason limit_turns", usage=TokenUsage(90, 12, 1500, 700)
+    )
 
     outcome = await RuntimeCall(answer).agent.review(claim_for_case("D01"))
 
     assert outcome == NoValidProposal("stop reason limit_turns")
-    assert outcome.usage == TokenUsage(90, 12)
+    assert outcome.usage == TokenUsage(90, 12, 1500, 700)
 
 
 async def test_an_error_raises_with_the_tokens_the_runtime_spent() -> None:
-    call = RuntimeCall(ErrorResponse(usage=TokenUsage(40, 2)))
+    call = RuntimeCall(ErrorResponse(usage=TokenUsage(40, 2, 1500, 700)))
 
     with pytest.raises(BedrockRunError) as raised:
         await call.agent.review(claim_for_case("D01"))
 
-    assert raised.value.usage == TokenUsage(40, 2)
+    assert raised.value.usage == TokenUsage(40, 2, 1500, 700)
 
 
 @pytest.mark.parametrize(
@@ -130,27 +136,27 @@ async def test_an_error_raises_with_the_tokens_the_runtime_spent() -> None:
         "InternalServerException",
     ],
 )
-async def test_a_failed_call_raises_with_no_tokens(error_code: str) -> None:
+async def test_a_failed_call_raises_without_token_usage(error_code: str) -> None:
     call = RuntimeCall(error_code=error_code)
 
-    with pytest.raises(BedrockRunError) as raised:
+    with pytest.raises(RuntimeInvocationError) as raised:
         await call.agent.review(claim_for_case("D01"))
 
-    assert raised.value.usage == TokenUsage()
+    assert not isinstance(raised.value, BedrockRunError)
     assert error_code in str(raised.value.__cause__)
 
 
 @pytest.mark.parametrize(
     "body", [b"not json", b'{"outcome": "maybe"}', b'{"outcome": "proposal"}'], ids=str
 )
-async def test_an_unparseable_body_raises_with_no_tokens(body: bytes) -> None:
-    with pytest.raises(BedrockRunError) as raised:
+async def test_an_unparseable_body_raises_without_token_usage(body: bytes) -> None:
+    with pytest.raises(RuntimeInvocationError) as raised:
         await RuntimeCall(body).agent.review(claim_for_case("D01"))
 
-    assert raised.value.usage == TokenUsage()
+    assert not isinstance(raised.value, BedrockRunError)
 
 
-async def test_a_timeout_raises_with_no_tokens() -> None:
+async def test_a_timeout_raises_without_token_usage() -> None:
     class TimingOutClient:
         def invoke_agent_runtime(self, **_: Any) -> Any:
             raise ReadTimeoutError(endpoint_url="https://bedrock-agentcore")
@@ -158,10 +164,10 @@ async def test_a_timeout_raises_with_no_tokens() -> None:
     client: Any = TimingOutClient()
     agent = AgentCoreClient(RUNTIME_ARN, FakeHistory(), "eu-north-1", client)
 
-    with pytest.raises(BedrockRunError) as raised:
+    with pytest.raises(RuntimeInvocationError) as raised:
         await agent.review(claim_for_case("D01"))
 
-    assert raised.value.usage == TokenUsage()
+    assert not isinstance(raised.value, BedrockRunError)
 
 
 async def test_a_failing_history_lookup_is_not_sent_to_the_runtime() -> None:

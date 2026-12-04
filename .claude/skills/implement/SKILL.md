@@ -37,13 +37,16 @@ never stage, commit, push or create branches.
    least one test, in the file named in "Tested by".
 2. Follow `CLAUDE.md`: layout by feature, typed, thin routers, async, settings via `Settings`,
    migrations from `make revision`, no AWS or DB in unit tests. Fix whatever the edit hook reports.
-3. Run the checks: `make test-unit`, plus `make check` when the slice touches the DB, plus the
-   lint / typecheck / test / build commands of any other part of the repo the slice touches (e.g.
-   the frontend's). All green before going on; fix failures, don't skip or weaken tests.
-4. Tick the slice in the spec (`- [x]`) and update the commit message if the slice changed.
-5. Stop and report: what changed (files grouped by area), the checks run with their results, and
-   the commit message to use. Ask the developer to commit and say "continue".
-6. On "continue": `git status` and `git log -1` to confirm the slice is committed. If its files
+3. While building, run `make test-unit`, plus the unit tests of any other part of the repo the
+   slice touches (e.g. the frontend's). Fix failures, don't skip or weaken tests.
+4. Run `/verify-tests TNN`: it runs all the gates (`make check`, the frontend's, Terraform's), so
+   don't run them here too. On FAIL, fix it and run it again (its shorter re-run); a test that
+   really has to get looser needs the developer's OK first. On UNVERIFIED, tell the developer what
+   is missing and wait.
+5. Tick the slice in the spec (`- [x]`) and update the commit message if the slice changed.
+6. Stop and report: what changed (files grouped by area), the `/verify-tests` verdict with its
+   gates table, and the commit message to use. Ask the developer to commit and say "continue".
+7. On "continue": `git status` and `git log -1` to confirm the slice is committed. If its files
    are still uncommitted, say so and wait. Then start the next slice.
 
 ## 4. When the spec changes

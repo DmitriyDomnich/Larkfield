@@ -24,6 +24,13 @@ RUNTIME_CLIENT_CONFIG = Config(
 )
 
 
+class RuntimeInvocationError(Exception):
+    """The runtime gave no usable answer. The tokens it spent are unknown"""
+
+    def __init__(self) -> None:
+        super().__init__("invoking the agent runtime failed")
+
+
 class RuntimeReviewFailedError(BedrockRunError):
     def __init__(self, usage: TokenUsage) -> None:
         super().__init__(usage, "the agent runtime reported a failed review")
@@ -53,7 +60,7 @@ class AgentCoreClient:
             body = await asyncio.to_thread(self._invoke, request)
             response = REVIEW_RESPONSE.validate_json(body)
         except Exception as exc:
-            raise BedrockRunError(TokenUsage(), "invoking the agent runtime failed") from exc
+            raise RuntimeInvocationError from exc
         match response:
             case ProposalResponse():
                 return ValidProposal(

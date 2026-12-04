@@ -25,7 +25,10 @@ BEDROCK_CLIENT_CONFIG = Config(read_timeout=120, retries={"max_attempts": 10, "m
 
 
 def build_agent(
-    settings: ReviewEvalSettings, history: RunHistory, through_agentcore: bool = False
+    settings: ReviewEvalSettings,
+    history: RunHistory,
+    through_agentcore: bool = False,
+    prompt_cache: bool = True,
 ) -> ReviewAgent:
     if through_agentcore:
         return AgentCoreClient(settings.review_agent_runtime_arn, history, settings.aws_region)
@@ -42,6 +45,7 @@ def build_agent(
         history,
         max_turns=settings.review_max_turns,
         max_proposal_attempts=settings.review_max_proposal_attempts,
+        prompt_cache=prompt_cache,
     )
 
 
@@ -65,9 +69,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="review through the agent on Bedrock AgentCore Runtime (REVIEW_AGENT_RUNTIME_ARN)",
     )
+    parser.add_argument(
+        "--no-prompt-cache",
+        dest="prompt_cache",
+        action="store_false",
+        help="send no cache point, to compare the cost with a cached run",
+    )
     args = parser.parse_args(argv)
     if args.cases is not None and args.cases < 1:
         parser.error("--cases must be at least 1")
+    if args.agentcore and not args.prompt_cache:
+        parser.error("--no-prompt-cache works only in-process; the runtime always caches")
 
     if args.results:
         results_path = args.results
@@ -91,7 +103,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.agentcore and not settings.review_agent_runtime_arn:
             parser.error("--agentcore needs REVIEW_AGENT_RUNTIME_ARN in .env")
         history = RunHistory()
-        agent = build_agent(settings, history, args.agentcore)
+        agent = build_agent(settings, history, args.agentcore, args.prompt_cache)
         agent_placement: AgentPlacement = "agentcore" if args.agentcore else "in-process"
         results = asyncio.run(
             run_cases(
@@ -101,11 +113,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                 settings.review_model_id,
                 args.set,
                 agent_placement,
+                args.prompt_cache,
+                is_partial=len(selected_cases) < len(cases),
             )
         )
         REPORTS_DIR.mkdir(exist_ok=True)
         stamp = f"{results.started_at:%Y-%m-%d-%H%M}"
         prefix = case_set.report_prefix + ("-agentcore" if args.agentcore else "")
+        prefix += "" if args.prompt_cache else "-no-prompt-cache"
         results_path = REPORTS_DIR / f"{prefix}-{stamp}.json"
         save_results(results, results_path)
         print(f"Wrote {results_path}")

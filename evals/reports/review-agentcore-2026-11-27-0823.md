@@ -44,6 +44,10 @@ Rows: expected decision, columns: proposed.
 | quote validity | 5/5 (1.00) |
 | context recall | 3/3 (1.00) |
 
+## Cost
+
+n/a: the run recorded no token usage.
+
 ## Per case
 
 | Case | Expected | Proposed | Result | Expected clauses | Cited | Context recall | Valid quotes |

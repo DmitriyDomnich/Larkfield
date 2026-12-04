@@ -16,7 +16,7 @@ from app.claims.service import transition
 from app.claims.status import ClaimStatus as S
 from app.core.metrics import BedrockRunError, TokenUsage
 from app.review.agent import NoValidProposal, ReviewOutcome, ValidProposal
-from app.review.agentcore.client import AgentCoreClient
+from app.review.agentcore.client import AgentCoreClient, RuntimeInvocationError
 from app.review.agentcore.contract import (
     ErrorResponse,
     NoProposalResponse,
@@ -381,7 +381,7 @@ async def test_a_claim_going_in_review_records_its_tokens_and_no_failure(
         db_session,
         review_settings,
         FakeReviewQueue(),
-        valid(usage=TokenUsage(12000, 900)),
+        valid(usage=TokenUsage(12000, 900, 6600, 2200)),
         metrics=metrics,
     )
 
@@ -389,6 +389,8 @@ async def test_a_claim_going_in_review_records_its_tokens_and_no_failure(
 
     assert metrics.values("BedrockInputTokens") == [("review", str(claim_id), 12000)]
     assert metrics.values("BedrockOutputTokens") == [("review", str(claim_id), 900)]
+    assert metrics.values("BedrockCacheReadTokens") == [("review", str(claim_id), 6600)]
+    assert metrics.values("BedrockCacheWriteTokens") == [("review", str(claim_id), 2200)]
     assert metrics.values("ClaimsFailed") == []
 
 
@@ -448,6 +450,29 @@ async def test_a_claim_that_is_not_extracted_counts_nothing(
     assert metrics.lines() == []
 
 
+async def test_a_review_the_runtime_gave_no_answer_for_records_no_tokens(
+    db_session: AsyncSession, review_settings: ReviewWorkerSettings
+) -> None:
+    claim_id = await extracted_claim(db_session, "D01")
+    queue = FakeReviewQueue()
+    metrics = RecordingMetrics()
+    worker, _ = make_worker(
+        db_session, review_settings, queue, RuntimeInvocationError(), metrics=metrics
+    )
+    last = review_settings.review_max_receives
+
+    await worker.handle_message(request(claim_id))
+
+    assert metrics.lines() == []
+    assert queue.deleted == []
+
+    await worker.handle_message(request(claim_id, receive_count=last))
+
+    assert [set(line) & {"BedrockInputTokens", "ClaimsFailed"} for line in metrics.lines()] == [
+        {"ClaimsFailed"}
+    ]
+
+
 async def test_tokens_of_a_failed_bedrock_run_are_recorded_before_the_retry(
     db_session: AsyncSession, review_settings: ReviewWorkerSettings
 ) -> None:
@@ -458,13 +483,15 @@ async def test_tokens_of_a_failed_bedrock_run_are_recorded_before_the_retry(
         db_session,
         review_settings,
         queue,
-        BedrockRunError(TokenUsage(20000, 1500)),
+        BedrockRunError(TokenUsage(20000, 1500, 6600, 2200)),
         metrics=metrics,
     )
 
     await worker.handle_message(request(claim_id))
 
     assert metrics.values("BedrockInputTokens") == [("review", str(claim_id), 20000)]
+    assert metrics.values("BedrockCacheReadTokens") == [("review", str(claim_id), 6600)]
+    assert metrics.values("BedrockCacheWriteTokens") == [("review", str(claim_id), 2200)]
     assert metrics.values("ClaimsFailed") == []
     assert queue.deleted == []
 
